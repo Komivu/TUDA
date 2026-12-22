@@ -1,0 +1,72 @@
+{
+  "name": "minimax_h3_swap",
+  "description": "MiniMax H3 Swap DiT block kernels (S=4096, C=5376, H=56 -> A=7168, F=14336, GM_ROT=0).",
+  "tuda_cc_args": [
+    "-Xpack --vmem-limit-bytes -Xpack 104857600"
+  ],
+  "kernels": [
+    {
+      "id": "h3_rms_mod",
+      "source": "engine/h3/h3_kernels.cpp",
+      "kernel": "h3_rms_mod",
+      "defines": {"H3_S": 4096, "H3_C": 5376, "H3_H": 56, "H3_MOD_ROWS": 12, "H3_DYN": 1},
+      "operands": ["s32[]", "bf16[4096,5376]", "s32[4096,128]", "f32[1,5376]", "f32[12,1,5376]", "f32[12,1,5376]"],
+      "results": ["bf16[4096,5376]"],
+      "workloads": ["4096:4096,0=(4096+H3_BS-1)/H3_BS"],
+      "env_map": {"H3_BS": "H3_BS"}
+    },
+    {
+      "id": "gemm_qkv",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4096, "GM_K": 5376, "GM_N": 21504, "GM_BIAS": 0, "GM_EPI": 0, "GM_ROT": 0
+      },
+      "operands": ["s32[]", "bf16[4096,5376]", "s8[21504,5376]", "f32[1,21504]", "bf16[256,256]"],
+      "results": ["bf16[4096,21504]"],
+      "workloads": ["4096:4096,0=(4096+GM_BM-1)/GM_BM"],
+      "env_map": {"GM_BM": "GQ_BM", "GM_BN": "GQ_BN", "GM_KC": "GQ_KC", "GM_NBUF": "GQ_NBUF"}
+    },
+    {
+      "id": "gemm_o",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4096, "GM_K": 7168, "GM_N": 5376, "GM_BIAS": 0, "GM_EPI": 0, "GM_ROT": 0
+      },
+      "operands": ["s32[]", "bf16[4096,7168]", "s8[5376,7168]", "f32[1,5376]", "bf16[256,256]"],
+      "results": ["bf16[4096,5376]"],
+      "workloads": ["4096:4096,0=(4096+GM_BM-1)/GM_BM"],
+      "env_map": {"GM_BM": "GO_BM", "GM_BN": "GO_BN", "GM_KC": "GO_KC", "GM_NBUF": "GO_NBUF"}
+    },
+    {
+      "id": "gemm_ff13",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4096, "GM_K": 5376, "GM_N": 28672, "GM_BIAS": 0, "GM_EPI": 3, "GM_ROT": 0
+      },
+      "operands": ["s32[]", "bf16[4096,5376]", "s8[28672,5376]", "f32[1,28672]", "bf16[256,256]"],
+      "results": ["bf16[4096,14336]"],
+      "workloads": ["4096:4096,0=(4096+GM_BM-1)/GM_BM"],
+      "env_map": {"GM_BM": "GF_BM", "GM_BN": "GF_BN", "GM_KC": "GF_KC", "GM_NBUF": "GF_NBUF"}
+    },
+    {
+      "id": "gemm_ff2",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4096, "GM_K": 14336, "GM_N": 5376, "GM_BIAS": 0, "GM_EPI": 0, "GM_ROT": 0
+      },
+      "operands": ["s32[]", "bf16[4096,14336]", "s8[5376,14336]", "f32[1,5376]", "bf16[256,256]"],
+      "results": ["bf16[4096,5376]"],
+      "workloads": ["4096:4096,0=(4096+GM_BM-1)/GM_BM"],
+      "env_map": {"GM_BM": "G2_BM", "GM_BN": "G2_BN", "GM_KC": "G2_KC", "GM_NBUF": "G2_NBUF"}
+    }
+  ],
+  "verify_target": "h3"
+}

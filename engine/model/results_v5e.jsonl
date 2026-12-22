@@ -1,0 +1,25 @@
+{"name": "md_bf16.2048x1024x512", "ms": 265.49822659999336, "compile_s": 7.80794207599979, "blocks": [2048, 1024, 512]}
+{"name": "md_bf16.1024x1024x512", "ms": 265.9211765999771, "compile_s": 7.359595942999931, "blocks": [1024, 1024, 512]}
+{"name": "md_kv", "ms": 3.8343298000199866}
+{"name": "md_bf16.nonblock", "ms": 0.3320798000004288, "blocks": [2048, 1024, 512], "err_skip": 0.003290940774604678}
+{"name": "md_int8", "ms": 207.69710919998943, "compile_s": 11.214172989999952, "blocks": [2048, 1024, 512], "err": 0.03590129688382149}
+{"name": "tuda_reference", "err": 0.02573830634355545}
+{"name": "tuda_graph", "ms": 167.15377139998964, "compile_s": 7.274532410999882, "err_vs_reference": 0.02372833900153637, "err": 0.02581755258142948}
+{"name": "tuda_cond", "ms": 0.5779439999969327}
+{"name": "tuda_step", "ms": 167.5693216000127, "err": 0.02581755258142948}
+{"name": "tuda_kernel.patch.gemm_patch", "ms": 0.12170650001053218, "err": 0.0}
+{"name": "tuda_kernel.block0.00.ln_mod", "ms": 0.12487799999689743, "err": 1.3970579857414123e-05}
+{"name": "tuda_kernel.block0.01.gemm_qkv", "ms": 0.6813739499989424, "err": 0.0}
+{"name": "tuda_kernel.block0.02.qk_norm_rope", "ms": 0.18529599999510538, "err": 0.0025565780233591795}
+{"name": "tuda_kernel.block0.03.attn_self", "ms": 1.2399954499983323, "err": 0.001870650565251708}
+{"name": "tuda_kernel.block0.04.gemm_o", "ms": 0.313547500002187, "err": 0.00042249259422533214}
+{"name": "tuda_kernel.block0.05.ln_mod", "ms": 0.10318250000409535, "err": 0.00032154054497368634}
+{"name": "tuda_kernel.block0.06.gemm_q2", "ms": 0.2820574999987002, "err": 0.0}
+{"name": "tuda_kernel.block0.07.rms_norm", "ms": 0.09261900000865353, "err": 0.0004841980990022421}
+{"name": "tuda_kernel.block0.08.attn_cross", "ms": 0.18326599999909376, "err": 0.0013616043142974377}
+{"name": "tuda_kernel.block0.09.gemm_o2", "ms": 0.31228094999278255, "err": 0.0016329007921740413}
+{"name": "tuda_kernel.block0.10.ln_mod", "ms": 0.12649550000105592, "err": 0.00032340767211280763}
+{"name": "tuda_kernel.block0.11.gemm_ff1", "ms": 1.0817619500016917, "err": 0.003122013760730624}
+{"name": "tuda_kernel.block0.12.gemm_ff2", "ms": 1.252764950004348, "err": 0.0007363220793195069}
+{"name": "tuda_kernel.head.ln_mod", "ms": 0.11911699999700431, "err": 1.201465966005344e-05}
+{"name": "tuda_kernel.head.gemm_head", "ms": 0.12058600000273145, "err": 0.00017900332750286907}

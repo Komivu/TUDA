@@ -1,0 +1,6 @@
+# Pallas side of the differential test (test/difftest). jax is pinned to the
+# same commit as docs/conventions.md; jaxlib is the oldest release that jax
+# commit accepts (its _minimum_jaxlib_version). Only the CPU wheel is needed:
+# lowering for TPU does not need a TPU or libtpu.
+jaxlib==0.12.1
+jax @ git+https://github.com/jax-ml/jax@e3ce09b32da764de1958f3e19bdfae80b67b3fcc

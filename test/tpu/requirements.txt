@@ -1,0 +1,14 @@
+# TPU host for test/tpu, test/fuzz/tpu_runner.py, compiler/tuda-tune `run` and
+# the engine benchmarks: jax at the commit pinned in docs/conventions.md
+# (as test/difftest/requirements.txt), jaxlib 0.12.1, and libtpu 0.0.55.
+# Install libtpu explicitly, not through the `jax[tpu]` extra: jax 0.12.1's
+# extra pulls libtpu 0.0.53.*, and on TPU v5e 0.0.53.3 and 0.0.54 compute
+# some i1 values carried through nested loops and ifs wrongly (see README.md;
+# with them, compile with `tuda-cc --i1-as-i32`).
+# For libtpu 0.0.55 this jax asks Mosaic for serialization version 22, which
+# jaxlib 0.12.1 can't write; tpu_validate.py and the engine benchmarks
+# set jax's override to version 20, which 0.0.55 also reads, so that their
+# Pallas kernels lower. TUDA's own modules use version 15 and need nothing.
+jaxlib==0.12.1
+libtpu==0.0.55
+jax @ git+https://github.com/jax-ml/jax@e3ce09b32da764de1958f3e19bdfae80b67b3fcc

@@ -1,0 +1,67 @@
+# Changes
+
+## Unreleased
+
+### Kernel programming
+
+- Two-input `emit_pipeline<Grid, BM, XBuf, YBuf>` supports independent input
+  prefetch depths for same-shaped, same-dtype, fully tiled 2-D arrays.
+- `RemoteDma` binds the transfer endpoints and semaphores. Separate
+  `wait_send()` and `wait_recv()` may replace the existing combined wait.
+  This does not add multi-device execution to the standalone PJRT runtime.
+
+### Execution plans
+
+- `tuda::plan` describes a model as stages and dispatches it by a separate plan:
+  segment sizes, queue depth and resident weights. The H3 C++ engine uses it.
+  Its StableHLO, outputs, log lines and executable-cache keys are unchanged.
+  See [docs/tuda-plan.md](docs/tuda-plan.md).
+- `Execution::TakeOutputs` hands out output buffers before completion, so that
+  dependent executions can be queued. `tuda-engine h3 --inflight N` uses it.
+- `tuda-engine h3 --prefetch N` loads N streamed blocks at once, 4 by default. On
+  the 50-layer checkpoint this cut a fully streamed 4096-row step from 3.26 s to
+  2.17 s.
+- `tuda-engine attn|h3 --tune-plan` compares plans in one process.
+  `engine/bench/tune_dispatch.py` repeats it over processes and replays the choice.
+
+### PyTorch
+
+- `interop/torchtpu/tuda_torch.py` registers a compiled kernel as a PyTorch
+  operator through TorchTPU's `jax_op`, and attaches handwritten backward
+  passes. See [interop/torchtpu](interop/torchtpu/README.md).
+
+### Correctness and compatibility
+
+- H3 routed attention masks inactive Q/K/V rows before pooling and proxy
+  construction. The C++ loader validates input positions, lengths, packing
+  and staged buffer sizes. The Python runner distinguishes attention modes
+  and checks FF13 layout when switching cached graphs.
+- The attention tuner generates valid packed lengths and sorted sparse
+  routes. Layout-dependent tiles stay fixed to the supplied tensor ABI.
+  FF13 weights and scales follow the candidate's interleaving. Invalid
+  measurements and non-finite comparison results are rejected.
+- Online search separates problem defines from fallback tiles. Dynamic grids
+  follow selected configurations; Q2 need not share the O projection's tile.
+  The H3 model spec now supports `verify --check-build-only`.
+- The C++ and Python JIT caches track included headers and compiler tools.
+  The `--write-config` JSON includes a new `cache_inputs` object with paths
+  from the build host. This is local provenance, not a runtime requirement.
+- The dispatch benchmark's default inputs (`walk`) make a chain check sensitive to
+  the number of calls. The earlier `periodic` and `mixed` inputs remain available.
+  Under `mixed` a long chain settles near mean(V) and passes with fewer calls.
+- TPU validation reports exact numerical equality and byte equality
+  separately. Legacy measurements are not reclassified as byte-identical.
+
+### Upgrade notes
+
+Rebuild bundles, including generated headers. Start a fresh TPU result
+directory and remeasure attention tuning entries before using them as
+performance baselines. The model performance tables predate these changes.
+See the [v5e validation record](test/tpu/README.md#release-check-2026-12-22)
+for the new byte comparisons and live smoke tests.
+Streamed H3 inference now holds up to three more blocks (about 1.1 GiB for the
+full model) in HBM. Pass `--prefetch 1` for the previous memory use, for example
+if `--resident` was set close to the limit.
+The `build/tools` symlink is gone: call `build/compiler/<tool>/<tool>` or set
+`TUDA_CC`. Installed CMake packages now look for Threads.
+See [release checks](docs/release.md).

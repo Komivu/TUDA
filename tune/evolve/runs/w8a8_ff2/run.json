@@ -1,0 +1,37 @@
+{
+ "target": "w8a8_convrot_gemm",
+ "problem": "ff2",
+ "devices": [
+  "v5e",
+  "v6e"
+ ],
+ "incumbent": {
+  "v5e": {
+   "vid": "d7f5b7620b06",
+   "params": {
+    "GM_BM": 512,
+    "GM_BN": 256,
+    "GM_KC": 12288,
+    "GM_NBUF": 2,
+    "GM_NM": 8,
+    "GM_NN": 12
+   },
+   "ms": 1.00559,
+   "source": "tuda-evolve ff2_v5e_c1.jsonl"
+  },
+  "v6e": {
+   "vid": "seed",
+   "params": {
+    "GM_BM": 512,
+    "GM_BN": 512,
+    "GM_KC": 12288,
+    "GM_NBUF": 4,
+    "GM_NM": 8,
+    "GM_NN": 6
+   },
+   "ms": 0.3838,
+   "source": "tune/tpu_v6e.json"
+  }
+ },
+ "created": "2026-12-19T04:07:56Z"
+}

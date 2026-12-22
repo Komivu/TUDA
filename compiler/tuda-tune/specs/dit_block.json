@@ -1,0 +1,71 @@
+{
+  "name": "wan_dit_block",
+  "description": "Wan2.1 14B DiT block (S=4096, C=3072, F=12288, L=512) kernel search spaces.",
+  "tuda_cc_args": [
+    "-Xpack --vmem-limit-bytes -Xpack 104857600"
+  ],
+  "kernels": [
+    {
+      "id": "attn_self",
+      "source": "engine/block/dit_block_kernels.cpp",
+      "kernel": "attn_self",
+      "defines": {
+        "DB_S": 4096, "DB_H": 24, "DB_BS": 256, "DB_NS": 16,
+        "FA_NAME": "attn_self", "FA_SKV": 4096, "FA_VOFF": 48
+      },
+      "operands": ["bf16[4096,3072]", "bf16[4096,3072]", "bf16[4096,9216]"],
+      "results": ["bf16[4096,3072]"],
+      "env_map": {"FA_BQ": "FA_BQ", "FA_BK": "FA_BK", "FA_EXP2": "FA_EXP2", "FA_T": "FA_T", "FA_ONES": "FA_ONES", "FA_NKC": "FA_NKC"}
+    },
+    {
+      "id": "gemm_qkv",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600,
+        "GM_M": 4096, "GM_K": 3072, "GM_N": 9216, "GM_BIAS": 1, "GM_EPI": 0, "GM_ROT": 1
+      },
+      "operands": ["bf16[4096,3072]", "s8[9216,3072]", "f32[1,9216]", "bf16[256,256]", "f32[1,9216]"],
+      "results": ["bf16[4096,9216]"],
+      "env_map": {"GM_BM": "GQ_BM", "GM_BN": "GQ_BN", "GM_NBUF": "GQ_NBUF"}
+    },
+    {
+      "id": "gemm_o",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600,
+        "GM_M": 4096, "GM_K": 3072, "GM_N": 3072, "GM_BIAS": 1, "GM_EPI": 2, "GM_ROT": 1
+      },
+      "operands": ["bf16[4096,3072]", "s8[3072,3072]", "f32[1,3072]", "bf16[256,256]", "f32[1,3072]", "bf16[4096,3072]", "f32[1,3072]"],
+      "results": ["bf16[4096,3072]"],
+      "env_map": {"GM_BM": "GO_BM", "GM_BN": "GO_BN", "GM_NBUF": "GO_NBUF"}
+    },
+    {
+      "id": "gemm_ff1",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600,
+        "GM_M": 4096, "GM_K": 3072, "GM_N": 12288, "GM_BIAS": 1, "GM_EPI": 1, "GM_ROT": 1
+      },
+      "operands": ["bf16[4096,3072]", "s8[12288,3072]", "f32[1,12288]", "bf16[256,256]", "f32[1,12288]"],
+      "results": ["bf16[4096,12288]"],
+      "env_map": {"GM_BM": "G1_BM", "GM_BN": "G1_BN", "GM_KC": "G1_KC", "GM_NBUF": "G1_NBUF"}
+    },
+    {
+      "id": "gemm_ff2",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600,
+        "GM_M": 4096, "GM_K": 12288, "GM_N": 3072, "GM_BIAS": 1, "GM_EPI": 2, "GM_ROT": 1
+      },
+      "operands": ["bf16[4096,12288]", "s8[3072,12288]", "f32[1,3072]", "bf16[256,256]", "f32[1,3072]", "bf16[4096,3072]", "f32[1,3072]"],
+      "results": ["bf16[4096,3072]"],
+      "env_map": {"GM_BM": "G2_BM", "GM_BN": "G2_BN", "GM_KC": "G2_KC", "GM_NBUF": "G2_NBUF"}
+    }
+  ],
+  "verify_target": "dit_block",
+  "verify_cmd": "sh engine/block/build_block.sh /tmp/verify_block_tuned && g++ -std=c++17 -O2 -I include -I runtime/include -I /tmp/verify_block_tuned engine/block/dit_block_graph.cpp build/runtime/libtuda_graph.a build/runtime/libtuda_pack.a -o /tmp/verify_block_tuned/dit_block_graph && /tmp/verify_block_tuned/dit_block_graph -o /tmp/verify_block_tuned/dit_block.stablehlo.mlir && BENCH_ONLY=tuda_graph python3 engine/block/bench_block.py /tmp/verify_block_tuned /tmp/verify_block_tuned.jsonl"
+}

@@ -1,0 +1,244 @@
+{
+  "name": "fa_advanced",
+  "description": "INT8, Varlen, and Routed Sparse FlashAttention kernel search spaces (H=24, D=128).",
+  "tuda_cc_args": [
+    "-Xpack --vmem-limit-bytes -Xpack 104857600"
+  ],
+  "kernels": [
+    {
+      "id": "int8_fa_qpv0_4096",
+      "source": "engine/int8_flash_attention_kernel.cpp",
+      "kernel": "int8_flash_attention",
+      "defines": {
+        "IFA_H": 24,
+        "IFA_S": 4096,
+        "IFA_QPV": 0,
+        "IFA_LIVE": 0,
+        "IFA_DYN": 0
+      },
+      "operands": [
+        "s8[24,4096,128]",
+        "s8[24,4096,128]",
+        "bf16[24,4096,128]",
+        "f32[24,1,4096]",
+        "f32[24,1,4096]"
+      ],
+      "results": ["bf16[24,4096,128]"],
+      "env_map": {
+        "IFA_BQ": "IFA_BQ",
+        "IFA_BK": "IFA_BK",
+        "IFA_EXP2": "IFA_EXP2",
+        "IFA_ONES": "IFA_ONES"
+      }
+    },
+    {
+      "id": "int8_fa_qpv1_4096",
+      "source": "engine/int8_flash_attention_kernel.cpp",
+      "kernel": "int8_flash_attention",
+      "defines": {
+        "IFA_H": 24,
+        "IFA_S": 4096,
+        "IFA_QPV": 1,
+        "IFA_LIVE": 0,
+        "IFA_DYN": 0
+      },
+      "operands": [
+        "s8[24,4096,128]",
+        "s8[24,4096,128]",
+        "s8[24,4096,128]",
+        "f32[24,1,4096]",
+        "f32[24,1,4096]",
+        "f32[24,4,1,128]",
+        "s32[24,4,1,128]"
+      ],
+      "results": ["bf16[24,4096,128]"],
+      "env_map": {
+        "IFA_BQ": "IFA_BQ",
+        "IFA_BK": "IFA_BK",
+        "IFA_EXP2": "IFA_EXP2",
+        "IFA_ONES": "IFA_ONES"
+      }
+    },
+    {
+      "id": "varlen_fa_4096",
+      "source": "engine/varlen_flash_attention_kernel.cpp",
+      "kernel": "varlen_flash_attention",
+      "defines": {
+        "VFA_CAP": 4096,
+        "VFA_H": 24,
+        "VFA_MAX_SEQS": 64,
+        "VFA_CAUSAL": 0,
+        "VFA_DYN": 0
+      },
+      "operands": [
+        "s32[65]",
+        "s32[1]",
+        "bf16[4096,3072]",
+        "bf16[4096,3072]",
+        "bf16[4096,3072]"
+      ],
+      "results": ["bf16[4096,3072]"],
+      "env_map": {
+        "VFA_BQ": "VFA_BQ",
+        "VFA_BK": "VFA_BK",
+        "VFA_EXP2": "VFA_EXP2",
+        "VFA_ONES": "VFA_ONES"
+      }
+    },
+    {
+      "id": "varlen_fa_causal_4096",
+      "source": "engine/varlen_flash_attention_kernel.cpp",
+      "kernel": "varlen_flash_attention",
+      "defines": {
+        "VFA_CAP": 4096,
+        "VFA_H": 24,
+        "VFA_MAX_SEQS": 64,
+        "VFA_CAUSAL": 1,
+        "VFA_DYN": 0
+      },
+      "operands": [
+        "s32[65]",
+        "s32[1]",
+        "bf16[4096,3072]",
+        "bf16[4096,3072]",
+        "bf16[4096,3072]"
+      ],
+      "results": ["bf16[4096,3072]"],
+      "env_map": {
+        "VFA_BQ": "VFA_BQ",
+        "VFA_BK": "VFA_BK",
+        "VFA_EXP2": "VFA_EXP2",
+        "VFA_ONES": "VFA_ONES"
+      }
+    },
+    {
+      "id": "routed_fa_proxy_4096",
+      "source": "engine/routed_flash_attention_kernel.cpp",
+      "kernel": "routed_flash_attention",
+      "defines": {
+        "RFA_H": 24,
+        "RFA_S": 4096,
+        "RFA_GROUP": 64,
+        "RFA_PROXY": 1,
+        "RFA_LIVE": 1
+      },
+      "operands": [
+        "s32[24,4]",
+        "s32[1]",
+        "s32[24,4,4]",
+        "bf16[24,4,1024,128]",
+        "bf16[24,4,1024,128]",
+        "bf16[24,4,1024,128]",
+        "bf16[24,128,128]",
+        "bf16[24,128,128]",
+        "f32[24,4,1,128]"
+      ],
+      "results": ["bf16[24,4,1024,128]"],
+      "env_map": {
+        "RFA_BQ": "RFA_BQ",
+        "RFA_BK": "RFA_BK",
+        "RFA_EXP2": "RFA_EXP2",
+        "RFA_ONES": "RFA_ONES"
+      }
+    },
+    {
+      "id": "rope_half_4096",
+      "source": "engine/dit_attention_aux_kernel.cpp",
+      "kernel": "rope_half",
+      "defines": {
+        "RA_H": 24,
+        "RA_S": 4096,
+        "RA_D": 128,
+        "RA_NUM": 2,
+        "RA_DYN": 0,
+        "RA_LIVE": 0
+      },
+      "operands": [
+        "f32[4096,128]",
+        "f32[4096,128]",
+        "bf16[24,4096,128]",
+        "bf16[24,4096,128]"
+      ],
+      "results": ["bf16[24,4096,128]", "bf16[24,4096,128]"],
+      "env_map": {
+        "RA_BS": "RA_BS"
+      }
+    },
+    {
+      "id": "dual_cross_4096",
+      "source": "engine/dit_attention_aux_kernel.cpp",
+      "kernel": "dual_cross_attention",
+      "defines": {
+        "DCA_S": 4096,
+        "DCA_H": 24,
+        "DCA_D": 128,
+        "DCA_L1": 512,
+        "DCA_L2": 256,
+        "DCA_VALID1": 512,
+        "DCA_VALID2": 256,
+        "DCA_DYN": 0
+      },
+      "operands": [
+        "bf16[4096,3072]",
+        "bf16[24,512,128]",
+        "bf16[24,512,128]",
+        "bf16[24,256,128]",
+        "bf16[24,256,128]"
+      ],
+      "results": ["bf16[4096,3072]"],
+      "env_map": {
+        "DCA_BQ": "DCA_BQ",
+        "DCA_EXP2": "DCA_EXP2",
+        "DCA_ONES": "DCA_ONES"
+      }
+    },
+    {
+      "id": "nabla_fa_d128_4096",
+      "source": "engine/nabla_flash_attention_kernel.cpp",
+      "kernel": "nabla_flash_attention",
+      "defines": {
+        "NFA_B": 1,
+        "NFA_H": 24,
+        "NFA_S": 4096,
+        "NFA_D": 128
+      },
+      "operands": [
+        "s32[1,24,4]",
+        "s32[1,24,4,4]",
+        "bf16[1,24,4,1024,128]",
+        "bf16[1,24,4,1024,128]",
+        "bf16[1,24,4,1024,128]"
+      ],
+      "results": ["bf16[1,24,4,1024,128]"],
+      "env_map": {
+        "NFA_BLK": "NFA_BLK",
+        "NFA_EXP2": "NFA_EXP2",
+        "NFA_ONES": "NFA_ONES"
+      }
+    },
+    {
+      "id": "nabla_fa_d64_4608",
+      "source": "engine/nabla_flash_attention_kernel.cpp",
+      "kernel": "nabla_flash_attention",
+      "defines": {
+        "NFA_B": 1,
+        "NFA_H": 24,
+        "NFA_S": 4608,
+        "NFA_D": 64
+      },
+      "operands": [
+        "s32[1,24,3]",
+        "s32[1,24,3,3]",
+        "bf16[1,24,3,1536,128]",
+        "bf16[1,24,3,1536,128]",
+        "bf16[1,24,3,1536,128]"
+      ],
+      "results": ["bf16[1,24,3,1536,128]"],
+      "env_map": {
+        "NFA_BLK": "NFA_BLK",
+        "NFA_EXP2": "NFA_EXP2",
+        "NFA_ONES": "NFA_ONES"
+      }
+    }
+  ]
+}

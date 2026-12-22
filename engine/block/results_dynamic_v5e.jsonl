@@ -1,0 +1,24 @@
+{"name": "compile.dyn.4096", "device": "TPU v5 lite", "compile_s": 3.803547612999864}
+{"name": "dyn.4096.n512", "device": "TPU v5 lite", "n": 512, "bucket": 4096, "first_ms": 2.8311890000622952, "ms": 1.235585000017636, "finite": true, "err": 0.004989678040146828}
+{"name": "dyn.4096.n1000", "device": "TPU v5 lite", "n": 1000, "bucket": 4096, "first_ms": 1.700419999906444, "ms": 1.4054920000035054, "finite": true, "err": 0.0049562156200408936}
+{"name": "dyn.4096.n1024", "device": "TPU v5 lite", "n": 1024, "bucket": 4096, "first_ms": 1.6303200000038487, "ms": 1.3715491000084512, "finite": true, "err": 0.004944949876517057}
+{"name": "dyn.4096.n1536", "device": "TPU v5 lite", "n": 1536, "bucket": 4096, "first_ms": 2.6081900000463065, "ms": 2.3367989999997008, "finite": true, "err": 0.004931988660246134}
+{"name": "dyn.4096.n2048", "device": "TPU v5 lite", "n": 2048, "bucket": 4096, "first_ms": 2.82827000000907, "ms": 2.4699089000023378, "finite": true, "err": 0.00493175582960248}
+{"name": "dyn.4096.n2500", "device": "TPU v5 lite", "n": 2500, "bucket": 4096, "first_ms": 4.388370000015129, "ms": 4.013149999991583, "finite": true, "err": 0.004926946014165878}
+{"name": "dyn.4096.n3072", "device": "TPU v5 lite", "n": 3072, "bucket": 4096, "first_ms": 4.43728999994164, "ms": 4.110708000007435, "finite": true, "err": 0.0049199811182916164}
+{"name": "dyn.4096.n3600", "device": "TPU v5 lite", "n": 3600, "bucket": 4096, "first_ms": 5.6902500000433065, "ms": 5.3890370000090115, "finite": true, "err": 0.00490895751863718}
+{"name": "dyn.4096.n4096", "device": "TPU v5 lite", "n": 4096, "bucket": 4096, "first_ms": 5.667019999918921, "ms": 5.338830100004088, "finite": true, "err": 0.004898950923234224}
+{"name": "compile.dyn.2048", "device": "TPU v5 lite", "compile_s": 3.7012823549998757}
+{"name": "dyn.2048.n512", "device": "TPU v5 lite", "n": 512, "bucket": 2048, "first_ms": 2.6273089999904187, "ms": 1.1924571000008655, "finite": true, "err": 0.004989678040146828}
+{"name": "dyn.2048.n1000", "device": "TPU v5 lite", "n": 1000, "bucket": 2048, "first_ms": 1.6235299999607378, "ms": 1.356018999990738, "finite": true, "err": 0.0049562156200408936}
+{"name": "dyn.2048.n1024", "device": "TPU v5 lite", "n": 1024, "bucket": 2048, "first_ms": 1.5978300000369927, "ms": 1.3193549999868992, "finite": true, "err": 0.004944949876517057}
+{"name": "dyn.2048.n1536", "device": "TPU v5 lite", "n": 1536, "bucket": 2048, "first_ms": 2.5764800000160903, "ms": 2.2573791000013443, "finite": true, "err": 0.004931988660246134}
+{"name": "dyn.2048.n2048", "device": "TPU v5 lite", "n": 2048, "bucket": 2048, "first_ms": 2.6414999999815336, "ms": 2.382172000011451, "finite": true, "err": 0.00493175582960248}
+{"name": "compile.static.4096", "device": "TPU v5 lite", "compile_s": 3.6399288739999065}
+{"name": "static.4096", "device": "TPU v5 lite", "n": 4096, "first_ms": 7.0292000000335975, "ms": 5.288562999999158, "err": 0.004898950923234224}
+{"name": "compile.static.3072", "device": "TPU v5 lite", "compile_s": 3.3412321920000068}
+{"name": "static.3072", "device": "TPU v5 lite", "n": 3072, "first_ms": 5.372019999867916, "ms": 3.825649999998859, "err": 0.0049199811182916164}
+{"name": "compile.static.2048", "device": "TPU v5 lite", "compile_s": 3.81975833599995}
+{"name": "static.2048", "device": "TPU v5 lite", "n": 2048, "first_ms": 4.332060000024285, "ms": 2.402828000003865, "err": 0.00493175582960248}
+{"name": "compile.static.1024", "device": "TPU v5 lite", "compile_s": 3.47116385299978}
+{"name": "static.1024", "device": "TPU v5 lite", "n": 1024, "first_ms": 3.4443999998075014, "ms": 1.1730839999927412, "err": 0.004944949876517057}

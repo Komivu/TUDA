@@ -1,0 +1,23 @@
+{"name": "md_bf16.512x512x512", "ms": 9.085704999995414, "blocks": [512, 512, 512]}
+{"name": "md_bf16.1024x1024x512", "ms": 8.782344400003694, "blocks": [1024, 1024, 512]}
+{"name": "md_bf16.2048x1024x512", "ms": 8.755118400006268, "blocks": [2048, 1024, 512]}
+{"name": "md_bf16.2048x2048x1024", "error": "scoped VMEM 19.67M exceeds the 16M limit (splash attention)"}
+{"name": "md_bf16.part.self_attn", "ms": 3.4592757500035987}
+{"name": "md_bf16.part.cross_attn", "ms": 1.4302294000003712}
+{"name": "md_bf16.part.mlp", "ms": 3.4513317500000085}
+{"name": "md_int8", "ms": 6.197934049998821, "blocks": [2048, 1024, 512], "upd_err": 0.04711752012372017}
+{"name": "tuda_graph", "ms": 5.275935149995803, "compile_s": 3.82775588100003, "err_vs_reference": 0.004899036604911089, "upd_err": 0.024837449193000793}
+{"name": "tuda_kernel.00.ln_mod", "ms": 0.09369649999371177, "err": 7.002711754466873e-06}
+{"name": "tuda_kernel.01.gemm_qkv", "ms": 0.6860249499936799, "err": 0.0}
+{"name": "tuda_kernel.02.qk_norm_rope", "ms": 0.1865514999963125, "err": 0.002771208295598626}
+{"name": "tuda_kernel.03.attn_self", "ms": 1.2411423999992621, "err": 0.0013964904937893152}
+{"name": "tuda_kernel.04.gemm_o", "ms": 0.3142564499967193, "err": 0.0006618477636948228}
+{"name": "tuda_kernel.05.ln_mod", "ms": 0.09312199999840232, "err": 0.0002709672844503075}
+{"name": "tuda_kernel.06.gemm_q2", "ms": 0.28465699999742355, "err": 0.0}
+{"name": "tuda_kernel.07.rms_norm", "ms": 0.10345495001047311, "err": 0.00048393281758762896}
+{"name": "tuda_kernel.08.attn_cross", "ms": 0.1849684499916293, "err": 0.004074546974152327}
+{"name": "tuda_kernel.09.gemm_o2", "ms": 0.31384299999217546, "err": 0.000547471980098635}
+{"name": "tuda_kernel.10.ln_mod", "ms": 0.09503449999783697, "err": 0.00029260129667818546}
+{"name": "tuda_kernel.11.gemm_ff1", "ms": 0.9393199499982074, "err": 0.0030899117700755596}
+{"name": "tuda_kernel.12.gemm_ff2", "ms": 1.077696449999621, "err": 0.0007844456122256815}
+{"name": "xla_bf16", "ms": 20.070470699999987, "upd_err": 0.005737073253840208}

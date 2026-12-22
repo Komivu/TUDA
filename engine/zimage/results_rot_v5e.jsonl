@@ -1,0 +1,28 @@
+{"gemm": "gemm_embed", "rows": 4160, "K": 256, "N": 3840, "rot0_ms": 0.1138, "rot1_ms": 0.1182, "ratio": 1.0385, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_embed", "rows": 1088, "K": 256, "N": 3840, "rot0_ms": 0.1104, "rot1_ms": 0.1093, "ratio": 0.9901, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_qkv", "rows": 4160, "K": 3840, "N": 11520, "rot0_ms": 1.1617, "rot1_ms": 1.1351, "ratio": 0.9771, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_qkv", "rows": 1088, "K": 3840, "N": 11520, "rot0_ms": 0.4203, "rot1_ms": 0.4116, "ratio": 0.9793, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_o", "rows": 4160, "K": 3840, "N": 3840, "rot0_ms": 0.4647, "rot1_ms": 0.4377, "ratio": 0.9419, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_o", "rows": 1088, "K": 3840, "N": 3840, "rot0_ms": 0.1846, "rot1_ms": 0.1756, "ratio": 0.9517, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_ff13", "rows": 4160, "K": 3840, "N": 20480, "rot0_ms": 2.3115, "rot1_ms": 2.2788, "ratio": 0.9859, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_ff13", "rows": 1088, "K": 3840, "N": 20480, "rot0_ms": 0.8134, "rot1_ms": 0.8023, "ratio": 0.9862, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_ff2", "rows": 4160, "K": 10240, "N": 3840, "rot0_ms": 1.2591, "rot1_ms": 1.1714, "ratio": 0.9303, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_ff2", "rows": 1088, "K": 10240, "N": 3840, "rot0_ms": 0.4484, "rot1_ms": 0.4202, "ratio": 0.9371, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_head", "rows": 4160, "K": 3840, "N": 256, "rot0_ms": 0.1355, "rot1_ms": 0.1284, "ratio": 0.9475, "identical": true, "device": "TPU v5 lite"}
+{"gemm": "gemm_head", "rows": 1088, "K": 3840, "N": 256, "rot0_ms": 0.1439, "rot1_ms": 0.145, "ratio": 1.0073, "identical": true, "device": "TPU v5 lite"}
+{"name": "pack.tuda", "s": 987.1, "int8_gb": 5.67, "device": "TPU v5 lite", "build": "rot0"}
+{"name": "check.tuda.1024x1024", "n": 4160, "n_img": 4096, "graph_vs_math": 0.042680496584827955, "graph_finite": true, "device": "TPU v5 lite", "build": "rot0"}
+{"name": "tuda.1024x1024", "graph_ms": 271.13, "cond_ms": 0.859, "step_ms": 271.84, "sampling_ms": [272.9, 460.8, 273.0, 272.6, 273.0, 272.7, 272.5, 273.1], "device": "TPU v5 lite", "build": "rot0"}
+{"name": "check.tuda.512x512", "n": 1088, "n_img": 1024, "graph_vs_math": 0.027139550111513935, "graph_finite": true, "device": "TPU v5 lite", "build": "rot0"}
+{"name": "tuda.512x512", "graph_ms": 80.35, "cond_ms": 0.812, "step_ms": 81.06, "sampling_ms": [101.3, 226.0, 82.0, 82.2, 82.1, 82.2, 82.0, 81.9], "device": "TPU v5 lite", "build": "rot0"}
+{"name": "pack.tuda", "s": 13.6, "int8_gb": 5.67, "device": "TPU v5 lite", "build": "rot1"}
+{"name": "check.tuda.1024x1024", "n": 4160, "n_img": 4096, "graph_vs_math": 0.042680496584827955, "graph_finite": true, "device": "TPU v5 lite", "build": "rot1"}
+{"name": "tuda.1024x1024", "graph_ms": 265.68, "cond_ms": 0.714, "step_ms": 266.4, "sampling_ms": [267.6, 456.7, 267.5, 267.4, 266.9, 267.2, 267.4, 267.4], "device": "TPU v5 lite", "build": "rot1"}
+{"name": "check.tuda.512x512", "n": 1088, "n_img": 1024, "graph_vs_math": 0.027139550111513935, "graph_finite": true, "device": "TPU v5 lite", "build": "rot1"}
+{"name": "tuda.512x512", "graph_ms": 78.51, "cond_ms": 0.825, "step_ms": 79.15, "sampling_ms": [102.7, 225.4, 80.3, 80.1, 80.2, 80.3, 80.1, 79.9], "device": "TPU v5 lite", "build": "rot1"}
+{"name": "rot1_vs_rot0.1024x1024", "latent_rel_diff": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "identical": true}
+{"name": "rot1_vs_rot0.512x512", "latent_rel_diff": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "identical": true}
+{"name": "check.tuda.1024x1024", "build": "rot1", "noise": "torch", "graph_vs_math": 0.053874247111031094, "graph_vs_bf16": 0.05760892422760677, "math_vs_bf16": 0.05088177231339707}
+{"name": "tuda.1024x1024", "build": "rot1", "noise": "torch", "graph_ms": 265.72, "step_ms": 266.31, "latent_rel_err": [0.00418, 0.01188, 0.0225, 0.03782, 0.05968, 0.0882, 0.11941, 0.14643], "psnr_vs_xla": 28.7}
+{"name": "check.tuda.512x512", "build": "rot1", "noise": "torch", "graph_vs_math": 0.035068574325292125, "graph_vs_bf16": 0.06721408823407383, "math_vs_bf16": 0.0671716082744797}
+{"name": "tuda.512x512", "build": "rot1", "noise": "torch", "graph_ms": 78.51, "step_ms": 79.12, "latent_rel_err": [0.00452, 0.02869, 0.06285, 0.11371, 0.18979, 0.29868, 0.43695, 0.55724], "psnr_vs_xla": 16.41}

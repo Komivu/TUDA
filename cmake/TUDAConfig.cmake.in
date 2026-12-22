@@ -1,0 +1,27 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+include("${CMAKE_CURRENT_LIST_DIR}/TUDATargets.cmake")
+
+if(TARGET TUDA::tuda_runtime AND NOT TARGET TUDA::runtime)
+  add_library(TUDA::runtime ALIAS TUDA::tuda_runtime)
+endif()
+
+set_and_check(TUDA_INCLUDE_DIR "@PACKAGE_INCLUDE_INSTALL_DIR@")
+set_and_check(TUDA_TUNE_DIR "@PACKAGE_TUNE_INSTALL_DIR@")
+
+set(TUDA_CC_EXECUTABLE "@PACKAGE_BIN_INSTALL_DIR@/tuda-cc")
+set(TUDA_PACK_EXECUTABLE "@PACKAGE_BIN_INSTALL_DIR@/tuda-pack")
+set(TUDA_ENGINE_EXECUTABLE "@PACKAGE_BIN_INSTALL_DIR@/tuda-engine")
+if(EXISTS "@PACKAGE_BIN_INSTALL_DIR@/tpu-opt")
+  set(TUDA_TPU_OPT_EXECUTABLE "@PACKAGE_BIN_INSTALL_DIR@/tpu-opt")
+endif()
+if(EXISTS "@PACKAGE_BIN_INSTALL_DIR@/tuda-tune")
+  set(TUDA_TUNE_EXECUTABLE "@PACKAGE_BIN_INSTALL_DIR@/tuda-tune")
+endif()
+if(EXISTS "@PACKAGE_BIN_INSTALL_DIR@/clang++")
+  set(TUDA_CLANGIR_CXX "@PACKAGE_BIN_INSTALL_DIR@/clang++")
+endif()
+
+check_required_components(TUDA)

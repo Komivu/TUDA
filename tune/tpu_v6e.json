@@ -1,0 +1,288 @@
+{
+ "tuda_tune_db": 1,
+ "entries": [
+  {
+   "kernel": "flash_attention_dit",
+   "key": "flash_attention_dit|bf16[1,24,4096,128];bf16[1,24,4096,128];bf16[1,24,4096,128]->bf16[1,24,4096,128]|FA_B=1,FA_H=24,FA_S=4096",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "FA_B": "1",
+     "FA_H": "24",
+     "FA_S": "4096"
+    },
+    "operands": [
+     "bf16[1,24,4096,128]",
+     "bf16[1,24,4096,128]",
+     "bf16[1,24,4096,128]"
+    ],
+    "results": [
+     "bf16[1,24,4096,128]"
+    ]
+   },
+   "defines": {
+    "FA_BQ": "2048",
+    "FA_BK": "2048",
+    "FA_EXP2": "1",
+    "FA_T": "0",
+    "FA_ONES": "1",
+    "FA_NKC": "1",
+    "FA_NQ": "2",
+    "FA_NK": "2"
+   },
+   "ms": 0.5458,
+   "measured": 97,
+   "candidates": 97,
+   "complete": true,
+   "source": "engine/flash_attention_dit_kernel.cpp",
+   "tuned": "2026-12-20T00:40Z",
+   "default": {
+    "id": "FA_BQ2048_FA_BK2048_FA_EXP21_FA_T0_FA_ONES0_FA_NKC1",
+    "ms": 0.6683
+   }
+  },
+  {
+   "kernel": "flash_attention_dit",
+   "key": "flash_attention_dit|bf16[1,24,4608,128];bf16[1,24,4608,128];bf16[1,24,4608,128]->bf16[1,24,4608,128]|FA_B=1,FA_H=24,FA_S=4608",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "FA_B": "1",
+     "FA_H": "24",
+     "FA_S": "4608"
+    },
+    "operands": [
+     "bf16[1,24,4608,128]",
+     "bf16[1,24,4608,128]",
+     "bf16[1,24,4608,128]"
+    ],
+    "results": [
+     "bf16[1,24,4608,128]"
+    ]
+   },
+   "defines": {
+    "FA_BQ": "2304",
+    "FA_BK": "1536",
+    "FA_EXP2": "1",
+    "FA_T": "0",
+    "FA_ONES": "1",
+    "FA_NKC": "1",
+    "FA_NQ": "2",
+    "FA_NK": "3"
+   },
+   "ms": 0.7048,
+   "measured": 105,
+   "candidates": 105,
+   "complete": true,
+   "source": "engine/flash_attention_dit_kernel.cpp",
+   "tuned": "2026-12-20T00:40Z",
+   "default": {
+    "id": "FA_BQ2304_FA_BK1536_FA_EXP21_FA_T0_FA_ONES0_FA_NKC1",
+    "ms": 0.8331
+   }
+  },
+  {
+   "kernel": "w8a8_convrot_gemm",
+   "key": "w8a8_convrot_gemm|bf16[4096,12288];s8[3072,12288];f32[1,3072];bf16[256,256]->bf16[4096,3072]|GM_K=12288,GM_M=4096,GM_N=3072,TUDA_MAX_BLOCK_BYTES=104857600",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "GM_M": "4096",
+     "GM_K": "12288",
+     "GM_N": "3072",
+     "TUDA_MAX_BLOCK_BYTES": "104857600"
+    },
+    "operands": [
+     "bf16[4096,12288]",
+     "s8[3072,12288]",
+     "f32[1,3072]",
+     "bf16[256,256]"
+    ],
+    "results": [
+     "bf16[4096,3072]"
+    ]
+   },
+   "defines": {
+    "GM_BM": "512",
+    "GM_BN": "512",
+    "GM_KC": "12288",
+    "GM_NBUF": "4",
+    "GM_NM": "8",
+    "GM_NN": "6"
+   },
+   "ms": 0.3838,
+   "measured": 123,
+   "candidates": 123,
+   "complete": true,
+   "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+   "tuned": "2026-12-19T00:34Z",
+   "default": {
+    "id": "GM_BM512_GM_BN512_GM_KC3072_GM_NBUF0",
+    "ms": 0.515
+   }
+  },
+  {
+   "kernel": "w8a8_convrot_gemm",
+   "key": "w8a8_convrot_gemm|bf16[4096,14336];s8[3072,14336];f32[1,3072];bf16[256,256]->bf16[4096,3072]|GM_K=14336,GM_M=4096,GM_N=3072,TUDA_MAX_BLOCK_BYTES=104857600",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "GM_M": "4096",
+     "GM_K": "14336",
+     "GM_N": "3072",
+     "TUDA_MAX_BLOCK_BYTES": "104857600"
+    },
+    "operands": [
+     "bf16[4096,14336]",
+     "s8[3072,14336]",
+     "f32[1,3072]",
+     "bf16[256,256]"
+    ],
+    "results": [
+     "bf16[4096,3072]"
+    ]
+   },
+   "defines": {
+    "GM_BM": "512",
+    "GM_BN": "512",
+    "GM_KC": "14336",
+    "GM_NBUF": "3",
+    "GM_NM": "8",
+    "GM_NN": "6"
+   },
+   "ms": 0.4483,
+   "measured": 63,
+   "candidates": 63,
+   "complete": true,
+   "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+   "tuned": "2026-12-19T00:34Z"
+  },
+  {
+   "kernel": "w8a8_convrot_gemm",
+   "key": "w8a8_convrot_gemm|bf16[4096,3072];s8[12288,3072];f32[1,12288];bf16[256,256]->bf16[4096,12288]|GM_K=3072,GM_M=4096,GM_N=12288,TUDA_MAX_BLOCK_BYTES=104857600",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "GM_M": "4096",
+     "GM_K": "3072",
+     "GM_N": "12288",
+     "TUDA_MAX_BLOCK_BYTES": "104857600"
+    },
+    "operands": [
+     "bf16[4096,3072]",
+     "s8[12288,3072]",
+     "f32[1,12288]",
+     "bf16[256,256]"
+    ],
+    "results": [
+     "bf16[4096,12288]"
+    ]
+   },
+   "defines": {
+    "GM_BM": "2048",
+    "GM_BN": "512",
+    "GM_KC": "3072",
+    "GM_NBUF": "3",
+    "GM_NM": "2",
+    "GM_NN": "24"
+   },
+   "ms": 0.2341,
+   "measured": 174,
+   "candidates": 174,
+   "complete": true,
+   "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+   "tuned": "2026-12-19T00:34Z",
+   "default": {
+    "id": "GM_BM512_GM_BN512_GM_KC3072_GM_NBUF0",
+    "ms": 0.4052
+   }
+  },
+  {
+   "kernel": "w8a8_convrot_gemm",
+   "key": "w8a8_convrot_gemm|bf16[4096,3072];s8[14336,3072];f32[1,14336];bf16[256,256]->bf16[4096,14336]|GM_K=3072,GM_M=4096,GM_N=14336,TUDA_MAX_BLOCK_BYTES=104857600",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "GM_M": "4096",
+     "GM_K": "3072",
+     "GM_N": "14336",
+     "TUDA_MAX_BLOCK_BYTES": "104857600"
+    },
+    "operands": [
+     "bf16[4096,3072]",
+     "s8[14336,3072]",
+     "f32[1,14336]",
+     "bf16[256,256]"
+    ],
+    "results": [
+     "bf16[4096,14336]"
+    ]
+   },
+   "defines": {
+    "GM_BM": "2048",
+    "GM_BN": "512",
+    "GM_KC": "3072",
+    "GM_NBUF": "3",
+    "GM_NM": "2",
+    "GM_NN": "28"
+   },
+   "ms": 0.2659,
+   "measured": 160,
+   "candidates": 160,
+   "complete": true,
+   "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+   "tuned": "2026-12-19T00:34Z",
+   "default": {
+    "id": "GM_BM512_GM_BN512_GM_KC3072_GM_NBUF0",
+    "ms": 0.4616
+   }
+  },
+  {
+   "kernel": "w8a8_convrot_gemm",
+   "key": "w8a8_convrot_gemm|bf16[4096,3072];s8[3072,3072];f32[1,3072];bf16[256,256]->bf16[4096,3072]|GM_K=3072,GM_M=4096,GM_N=3072,TUDA_MAX_BLOCK_BYTES=104857600",
+   "device": "TPU v6 lite",
+   "platform_version": "TFRT TPU v6 lite\nBuilt on Dec 8 2026 04:25:50 (1796732750) cl/1038968578",
+   "problem": {
+    "defines": {
+     "GM_M": "4096",
+     "GM_K": "3072",
+     "GM_N": "3072",
+     "TUDA_MAX_BLOCK_BYTES": "104857600"
+    },
+    "operands": [
+     "bf16[4096,3072]",
+     "s8[3072,3072]",
+     "f32[1,3072]",
+     "bf16[256,256]"
+    ],
+    "results": [
+     "bf16[4096,3072]"
+    ]
+   },
+   "defines": {
+    "GM_BM": "2048",
+    "GM_BN": "512",
+    "GM_KC": "3072",
+    "GM_NBUF": "2",
+    "GM_NM": "2",
+    "GM_NN": "6"
+   },
+   "ms": 0.0909,
+   "measured": 128,
+   "candidates": 128,
+   "complete": true,
+   "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+   "tuned": "2026-12-19T00:34Z",
+   "default": {
+    "id": "GM_BM512_GM_BN512_GM_KC3072_GM_NBUF0",
+    "ms": 0.1547
+   }
+  }
+ ]
+}

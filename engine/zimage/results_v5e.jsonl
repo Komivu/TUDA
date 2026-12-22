@@ -1,0 +1,37 @@
+{"name": "text_encoder", "tokens": 39, "ms": 190.83, "device": "TPU v5 lite"}
+{"name": "caption", "caption_tokens": 64, "ms": 1.19, "device": "TPU v5 lite"}
+{"name": "xla.1024x1024", "step_ms": 855.38, "sampling_ms": [857.0, 16732.3, 856.8, 856.7, 856.7, 856.8, 856.8, 856.9], "device": "TPU v5 lite"}
+{"name": "xla.512x512", "step_ms": 93.0, "sampling_ms": [105.4, 14806.6, 94.4, 93.9, 93.8, 93.8, 93.7, 94.0], "device": "TPU v5 lite"}
+{"name": "compile", "s": 15.6, "device": "TPU v5 lite"}
+{"name": "pack.tuda", "s": 15.2, "int8_gb": 5.67, "device": "TPU v5 lite"}
+{"name": "check.tuda.1024x1024", "n": 4160, "n_img": 4096, "graph_vs_math": 0.053874247111031094, "graph_finite": true, "graph_vs_bf16": 0.05760892422760677, "math_vs_bf16": 0.05088177231339707, "device": "TPU v5 lite"}
+{"name": "tuda.1024x1024", "graph_ms": 271.12, "cond_ms": 0.534, "step_ms": 312.88, "sampling_ms": [326.7, 504.2, 312.4, 314.6, 315.9, 314.0, 314.0, 322.2], "latent_rel_err": [0.00418, 0.01188, 0.0225, 0.03782, 0.05968, 0.0882, 0.11941, 0.14643], "device": "TPU v5 lite"}
+{"name": "check.tuda.512x512", "n": 1088, "n_img": 1024, "graph_vs_math": 0.035068574325292125, "graph_finite": true, "graph_vs_bf16": 0.06721408823407383, "math_vs_bf16": 0.0671716082744797, "device": "TPU v5 lite"}
+{"name": "tuda.512x512", "graph_ms": 80.43, "cond_ms": 0.516, "step_ms": 128.97, "sampling_ms": [134.8, 262.1, 132.3, 131.0, 132.1, 132.1, 132.4, 131.4], "latent_rel_err": [0.00452, 0.02869, 0.06285, 0.11371, 0.18979, 0.29868, 0.43695, 0.55724], "device": "TPU v5 lite"}
+{"name": "check.tuda.1280x768", "n": 3904, "n_img": 3840, "graph_vs_math": 0.04124284445310881, "graph_finite": true, "device": "TPU v5 lite"}
+{"name": "tuda.1280x768", "graph_ms": 265.71, "cond_ms": 0.526, "step_ms": 314.49, "sampling_ms": [317.5, 525.3, 318.0, 317.8, 317.7, 328.0, 327.4, 317.7], "device": "TPU v5 lite"}
+{"name": "pack.convrot", "s": 122.8, "int8_gb": 5.67, "device": "TPU v5 lite"}
+{"name": "check.convrot.1024x1024", "n": 4160, "n_img": 4096, "graph_vs_math": 0.05911261437993612, "graph_finite": true, "graph_vs_bf16": 0.08170670404651578, "math_vs_bf16": 0.052064738770439885, "device": "TPU v5 lite"}
+{"name": "convrot.1024x1024", "graph_ms": 271.13, "cond_ms": 0.551, "step_ms": 320.22, "sampling_ms": [324.6, 513.3, 324.4, 325.7, 324.6, 324.2, 324.2, 326.4], "latent_rel_err": [0.00593, 0.01513, 0.02808, 0.04692, 0.07297, 0.10705, 0.14425, 0.17426], "device": "TPU v5 lite"}
+{"name": "check.convrot.512x512", "n": 1088, "n_img": 1024, "graph_vs_math": 0.0468471075152679, "graph_finite": true, "graph_vs_bf16": 0.036155659730471995, "math_vs_bf16": 0.04845972610041483, "device": "TPU v5 lite"}
+{"name": "convrot.512x512", "graph_ms": 80.33, "cond_ms": 0.533, "step_ms": 128.94, "sampling_ms": [133.3, 281.7, 135.5, 133.4, 132.4, 132.7, 135.3, 133.9], "latent_rel_err": [0.00243, 0.00692, 0.01194, 0.01857, 0.03154, 0.05836, 0.09743, 0.14365], "device": "TPU v5 lite"}
+{"name": "check.convrot.1280x768", "n": 3904, "n_img": 3840, "graph_vs_math": 0.04185663179035928, "graph_finite": true, "device": "TPU v5 lite"}
+{"name": "convrot.1280x768", "graph_ms": 265.78, "cond_ms": 0.53, "step_ms": 315.01, "sampling_ms": [328.5, 534.0, 325.8, 323.5, 322.4, 326.0, 327.4, 324.6], "device": "TPU v5 lite"}
+{"name": "vae.1024x1024", "ms": 96.5, "psnr_tuda_vs_xla": 28.7, "psnr_convrot_vs_xla": 27.06, "device": "TPU v5 lite"}
+{"name": "vae.512x512", "ms": 21.7, "psnr_tuda_vs_xla": 16.41, "psnr_convrot_vs_xla": 28.68, "device": "TPU v5 lite"}
+{"name": "shallow.tuda.1024x1024", "blocks": "2 refiners + 1", "graph_vs_math": 0.0023146793664705952, "graph_vs_bf16": 0.0095426926344523, "math_vs_bf16": 0.009538347407864934, "device": "TPU v5 lite"}
+{"name": "shallow.tuda.512x512", "blocks": "2 refiners + 1", "graph_vs_math": 0.00223488489489515, "graph_vs_bf16": 0.009510990995432197, "math_vs_bf16": 0.009512434279218138, "device": "TPU v5 lite"}
+{"name": "shallow.convrot.1024x1024", "blocks": "2 refiners + 1", "graph_vs_math": 0.002429831598060539, "graph_vs_bf16": 0.00960581319517064, "math_vs_bf16": 0.009618138318548687, "device": "TPU v5 lite"}
+{"name": "shallow.convrot.512x512", "blocks": "2 refiners + 1", "graph_vs_math": 0.0022645536719617153, "graph_vs_bf16": 0.009538453977434492, "math_vs_bf16": 0.009531749789664878, "device": "TPU v5 lite"}
+{"name": "convrot.1024x1024", "run": "per-step vectors as separate outputs", "graph_ms": 271.16, "cond_ms": 0.839, "step_ms": 271.91, "sampling_ms": [273.2, 461.1, 272.9, 272.8, 272.8, 272.5, 273.1, 272.7], "latent_rel_err": [0.00593, 0.01513, 0.02808, 0.04692, 0.07297, 0.10705, 0.14425, 0.17426], "device": "TPU v5 lite"}
+{"name": "convrot.512x512", "run": "per-step vectors as separate outputs", "graph_ms": 80.33, "cond_ms": 0.7, "step_ms": 80.84, "sampling_ms": [103.2, 210.5, 81.8, 81.5, 81.4, 81.6, 81.5, 81.7], "latent_rel_err": [0.00243, 0.00692, 0.01194, 0.01857, 0.03154, 0.05836, 0.09743, 0.14365], "device": "TPU v5 lite"}
+{"name": "convrot.1280x768", "run": "per-step vectors as separate outputs", "graph_ms": 265.78, "cond_ms": 0.755, "step_ms": 266.38, "sampling_ms": [267.8, 487.8, 267.8, 267.6, 267.5, 267.9, 267.9, 267.6], "device": "TPU v5 lite"}
+{"name": "load_text_encoder", "s": 93.5, "hbm_gb": 7.49, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "text_encoder", "ms": 26.54, "tokens": 39, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "freed_text_encoder", "hbm_gb": 0.0, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "load_dit_vae", "s": 848.9, "hbm_gb": 11.78, "attention": "tokamax_flash", "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "compile", "size": "1024x1024", "s": 35.1, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "step", "size": "1024x1024", "noise": "torch", "step_ms": 444.84, "denoise_ms": 3561.3, "steps": 8, "latent_rel_err_vs_xla": [0.0037, 0.0104, 0.0191, 0.0332, 0.0536, 0.0803, 0.1101, 0.1368], "psnr_vs_xla": 29.57, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "compile", "size": "512x512", "s": 25.5, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "step", "size": "512x512", "noise": "torch", "step_ms": 103.35, "denoise_ms": 828.3, "steps": 8, "latent_rel_err_vs_xla": [0.0028, 0.0199, 0.0372, 0.0638, 0.1023, 0.1586, 0.2331, 0.3026], "psnr_vs_xla": 21.73, "device": "TPU v5 lite", "engine": "maxdiffusion", "run": "maxdiffusion 1845c06, jax 0.12.1"}
+{"name": "text_encoder", "tokens": 39, "ms": 10.47, "timing": "median of 5 compiled calls", "padded_512_ms": 25.67, "device": "TPU v5 lite", "run": "fresh v5e-1, jax 0.11.2"}

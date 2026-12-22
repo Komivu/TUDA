@@ -1,0 +1,103 @@
+{
+  "name": "zimage_s3dit_6b",
+  "description": "Z-Image-Turbo 6B dynamic-bucket (4608) kernel search spaces jointly weighted across 1024x1024 (n=4160, n_img=4096) and 512x512 (n=1088, n_img=1024).",
+  "tuda_cc_args": [
+    "-Xpack --vmem-limit-bytes -Xpack 104857600"
+  ],
+  "kernels": [
+    {
+      "id": "ew_rms_mod",
+      "source": "engine/zimage/zimage_kernels.cpp",
+      "kernel": "rms_mod",
+      "defines": {"ZI_S": 4608, "ZI_H": 30, "ZI_DYN": 1},
+      "operands": ["s32[]", "bf16[4608,3840]", "f32[1,3840]"],
+      "results": ["bf16[4608,3840]"],
+      "workloads": [
+        "1024*0.7:4160,0=(4160+ZI_BS-1)/ZI_BS",
+        "512*0.3:1088,0=(1088+ZI_BS-1)/ZI_BS"
+      ],
+      "env_map": {"ZI_BS": "ZI_BS"}
+    },
+    {
+      "id": "attn",
+      "source": "engine/block/dit_block_kernels.cpp",
+      "kernel": "attn",
+      "defines": {
+        "DB_S": 4608, "DB_H": 30, "DB_BS": 256, "DB_NS": 18, "DB_DYN": 1,
+        "FA_KV_DYN": 1, "FA_NAME": "attn", "FA_VOFF": 60, "FA_SKV": 4608
+      },
+      "operands": ["s32[]", "s32[]", "s32[1]", "bf16[4608,3840]", "bf16[4608,3840]", "bf16[4608,11520]"],
+      "results": ["bf16[4608,3840]"],
+      "workloads": [
+        "1024*0.7:4160,0=(4160+FA_BQ-1)/FA_BQ,1=(4160+FA_BK-1)/FA_BK,2=4160",
+        "512*0.3:1088,0=(1088+FA_BQ-1)/FA_BQ,1=(1088+FA_BK-1)/FA_BK,2=1088"
+      ],
+      "env_map": {"FA_BQ": "FA_BQ", "FA_BK": "FA_BK", "FA_EXP2": "FA_EXP2", "FA_T": "FA_T", "FA_ONES": "FA_ONES", "FA_NKC": "FA_NKC"}
+    },
+    {
+      "id": "gemm_qkv",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4608, "GM_K": 3840, "GM_N": 11520, "GM_BIAS": 0, "GM_EPI": 0, "GM_ROT": 1
+      },
+      "operands": ["s32[]", "bf16[4608,3840]", "s8[11520,3840]", "f32[1,11520]", "bf16[256,256]"],
+      "results": ["bf16[4608,11520]"],
+      "workloads": [
+        "1024*0.7:4160,0=(4160+GM_BM-1)/GM_BM",
+        "512*0.3:1088,0=(1088+GM_BM-1)/GM_BM"
+      ],
+      "env_map": {"GM_BM": "GQ_BM", "GM_BN": "GQ_BN", "GM_NBUF": "GQ_NBUF"}
+    },
+    {
+      "id": "gemm_o",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4608, "GM_K": 3840, "GM_N": 3840, "GM_BIAS": 0, "GM_EPI": 0, "GM_ROT": 1
+      },
+      "operands": ["s32[]", "bf16[4608,3840]", "s8[3840,3840]", "f32[1,3840]", "bf16[256,256]"],
+      "results": ["bf16[4608,3840]"],
+      "workloads": [
+        "1024*0.7:4160,0=(4160+GM_BM-1)/GM_BM",
+        "512*0.3:1088,0=(1088+GM_BM-1)/GM_BM"
+      ],
+      "env_map": {"GM_BM": "GO_BM", "GM_BN": "GO_BN", "GM_NBUF": "GO_NBUF"}
+    },
+    {
+      "id": "gemm_ff13",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4608, "GM_K": 3840, "GM_N": 20480, "GM_BIAS": 0, "GM_EPI": 3, "GM_ROT": 1
+      },
+      "operands": ["s32[]", "bf16[4608,3840]", "s8[20480,3840]", "f32[1,20480]", "bf16[256,256]"],
+      "results": ["bf16[4608,10240]"],
+      "workloads": [
+        "1024*0.7:4160,0=(4160+GM_BM-1)/GM_BM",
+        "512*0.3:1088,0=(1088+GM_BM-1)/GM_BM"
+      ],
+      "env_map": {"GM_BM": "GF_BM", "GM_BN": "GF_BN", "GM_NBUF": "GF_NBUF"}
+    },
+    {
+      "id": "gemm_ff2",
+      "source": "engine/w8a8_convrot_gemm_kernel.cpp",
+      "kernel": "w8a8_convrot_gemm",
+      "defines": {
+        "TUDA_MAX_BLOCK_BYTES": 104857600, "GM_DYN": 1,
+        "GM_M": 4608, "GM_K": 10240, "GM_N": 3840, "GM_BIAS": 0, "GM_EPI": 0, "GM_ROT": 1
+      },
+      "operands": ["s32[]", "bf16[4608,10240]", "s8[3840,10240]", "f32[1,3840]", "bf16[256,256]"],
+      "results": ["bf16[4608,3840]"],
+      "workloads": [
+        "1024*0.7:4160,0=(4160+GM_BM-1)/GM_BM",
+        "512*0.3:1088,0=(1088+GM_BM-1)/GM_BM"
+      ],
+      "env_map": {"GM_BM": "G2_BM", "GM_BN": "G2_BN", "GM_KC": "G2_KC", "GM_NBUF": "G2_NBUF"}
+    }
+  ],
+  "verify_target": "zimage"
+}

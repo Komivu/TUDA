@@ -1,0 +1,117 @@
+{
+  "_comment": "Semantic differences between Pallas and TUDA that are understood and accepted. Each entry: kernel ('*' for all), optionally variant (the pallas_kernels.py entry; the entry then applies to that test only), section and item as printed in the report (item may be a glob), and the reason. Keep this list empty unless a difference is deliberate.",
+  "accepted": [
+    {
+      "kernel": "splash_mha_dkv_no_residuals",
+      "variant": "jax_splash_bwd",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the Pallas module is jax.vjp of splash attention: three kernels (residual forward, dkv, dq) with XLA ops between them (di = sum(o * do), broadcasts of the residuals). TUDA's wrapper holds the one kernel and takes its own operands. The tpu_custom_call with the same kernel_name is compared; its operands and results match."
+    },
+    {
+      "kernel": "splash_mha_dq_no_residuals",
+      "variant": "jax_splash_bwd",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the Pallas module is jax.vjp of splash attention: three kernels (residual forward, dkv, dq) with XLA ops between them (di = sum(o * do), broadcasts of the residuals). TUDA's wrapper holds the one kernel and takes its own operands. The tpu_custom_call with the same kernel_name is compared; its operands and results match."
+    },
+    {
+      "kernel": "splash_mha_fwd_residuals",
+      "variant": "jax_splash_bwd",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the Pallas module is jax.vjp of splash attention: three kernels (residual forward, dkv, dq) with XLA ops between them (di = sum(o * do), broadcasts of the residuals). TUDA's wrapper holds the one kernel and takes its own operands. The tpu_custom_call with the same kernel_name is compared; its operands and results match."
+    },
+    {
+      "kernel": "splash_mha_fwd_no_residuals",
+      "variant": "jax_splash",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "splash attention turns the mask into int8 block metadata (data_next, block_mask) and the s32 q_sequence positions in Python, and passes them to the kernel as constants; TUDA's wrapper takes them as operands. The tpu_custom_call operands and result are compared separately and match."
+    },
+    {
+      "kernel": "kernel",
+      "variant": "jax_threefry",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "as for jax_philox: the op reshapes the (2,) key to (1, 2) and slices the padded (256, 256) block back to (16, 256) with XLA ops around the kernel. The tpu_custom_call operands and result are compared separately and match."
+    },
+    {
+      "kernel": "kernel",
+      "variant": "jax_philox",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the op takes the (2,) key, reshapes it to (1, 2) and builds the (1,) count offset with XLA ops, and slices the padded (256, 256) block back to the requested (16, 256); TUDA's wrapper takes and returns the kernel's own operands. The tpu_custom_call operands and result are compared separately and match."
+    },
+    {
+      "kernel": "kernel",
+      "variant": "jax_tgmm",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "as for jax_gmm: the group metadata is computed with XLA ops before the kernel, and XLA also transposes lhs from (k, m) to (m, k); TUDA's wrapper takes the metadata and the transposed lhs. The tpu_custom_call operands are compared separately and match."
+    },
+    {
+      "kernel": "kernel",
+      "variant": "jax_gmm",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "megablox gmm (and tgmm, below) takes (lhs, rhs, group_sizes) and computes its group metadata (offsets, group ids, m tile ids, group offset, and the visit count that is the dynamic grid extent) with XLA ops before the kernel; TUDA's wrapper takes that metadata as operands. The tpu_custom_call operands are compared separately and match."
+    },
+    {
+      "kernel": "_flash_attention_kernel",
+      "variant": "flash_attention_segment_ids",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the op takes segment ids of shape (batch, len) and broadcasts them with XLA ops to (batch, q_len, 128) and (batch, 8, kv_len) before the kernel; TUDA's wrapper takes the broadcast arrays. The tpu_custom_call operands are compared separately and match."
+    },
+    {
+      "kernel": "_flash_attention_kernel",
+      "variant": "flash_attention_bwd",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the Pallas module is jax.vjp of causal flash attention: three kernels (residual forward, dkv, dq) with XLA ops between them (di = sum(o * do), broadcast to 128 lanes). TUDA's wrapper holds the one kernel and takes its own operands. The tpu_custom_call with the same kernel_name is compared; its operands and results match."
+    },
+    {
+      "kernel": "_flash_attention_dkv_kernel",
+      "variant": "flash_attention_bwd",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the Pallas module is jax.vjp of causal flash attention: three kernels (residual forward, dkv, dq) with XLA ops between them (di = sum(o * do), broadcast to 128 lanes). TUDA's wrapper holds the one kernel and takes its own operands. The tpu_custom_call with the same kernel_name is compared; its operands and results match."
+    },
+    {
+      "kernel": "_flash_attention_dq_kernel",
+      "variant": "flash_attention_bwd",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "the Pallas module is jax.vjp of causal flash attention: three kernels (residual forward, dkv, dq) with XLA ops between them (di = sum(o * do), broadcast to 128 lanes). TUDA's wrapper holds the one kernel and takes its own operands. The tpu_custom_call with the same kernel_name is compared; its operands and results match."
+    },
+    {
+      "kernel": "paged_flash_attention_kernel_inline_seq_dim",
+      "variant": "jax_paged_attention",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "Pallas's jitted paged_attention takes q as (batch, heads, head_dim) and page_indices as (batch, pages_per_seq), reshapes them and builds the buffer_index/init_flag scalars before the custom call; TUDA's wrapper takes the custom call's own operands. custom_call.operand_types and result_types are compared separately and match."
+    },
+    {
+      "kernel": "ragged_paged_attention_kernel",
+      "variant": "jax_ragged_paged_attention",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "The Pallas wrapper takes (q, kv_pages, kv_lens, page_indices, cu_q_lens, num_seqs) and builds seq_buf_idx itself, passing the scalar-prefetch operands first; the TUDA wrapper's parameters are the kernel's operands in order. The custom_call operand and result types match."
+    },
+    {
+      "kernel": "ag_kernel",
+      "variant": "jax_all_gather",
+      "section": "wrapper",
+      "item": "main.types",
+      "reason": "Pallas's all_gather wraps the call in shard_map: main takes the whole (128, 128) array sharded over 4 devices and reshapes each device's (4, 32, 128) result; TUDA's wrapper is the per-device custom call. custom_call.operand_types and result_types are compared separately and match."
+    },
+    {
+      "kernel": "ag_kernel",
+      "variant": "jax_all_gather",
+      "section": "wrapper",
+      "item": "module.mhlo.num_partitions",
+      "reason": "The shard_map wrapper is partitioned over the 4-device mesh (num_partitions = 4); TUDA's wrapper is the per-device custom call. The kernel's collective_id and has_communication match."
+    }
+  ]
+}
