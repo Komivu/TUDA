@@ -130,6 +130,7 @@ FailureOr<KernelSpec> parseKernelAnnotation(cir::AnnotationAttr annot,
           return diagOp->emitError("bad alias '")
                  << p << "' (expected IN:OUT operand and result indices)";
       }
+      spec.mayAlias = true;
     } else if (key == "operands" || key == "results") {
       // Custom-call tensor types consumed by tuda-cc; Mosaic lowering reads
       // tile/window shapes from the kernel signature.
@@ -246,6 +247,8 @@ void writeKernelSpec(Operation *op, const KernelSpec &spec) {
     op->setAttr(kPrefetchAttr, b.getI64IntegerAttr(spec.prefetch));
   if (!spec.synchronous.empty())
     op->setAttr(kSynchronousAttr, b.getDenseI64ArrayAttr(spec.synchronous));
+  if (spec.mayAlias)
+    op->setAttr(kMayAliasAttr, b.getUnitAttr());
 }
 
 FailureOr<KernelSpec> readKernelSpec(Operation *op) {
@@ -266,6 +269,7 @@ FailureOr<KernelSpec> readKernelSpec(Operation *op) {
     spec.prefetch = n.getInt();
   if (auto s = op->getAttrOfType<DenseI64ArrayAttr>(kSynchronousAttr))
     spec.synchronous.assign(s.asArrayRef().begin(), s.asArrayRef().end());
+  spec.mayAlias = op->hasAttr(kMayAliasAttr);
   if (auto im = op->getAttrOfType<ArrayAttr>(kIndexMapAttr)) {
     for (Attribute e : im) {
       SmallVector<IndexAtom> atoms;
@@ -335,6 +339,7 @@ static IntrinsicKind kindFromName(StringRef name) {
       .Case("remote_dma_wait_recv", IntrinsicKind::RemoteDmaWaitRecv)
       .Cases({"reciprocal", "reciprocal_approx", "rsqrt", "erf", "exp2",
               "log1p", "tan", "round_even", "clz", "popcount", "atan2", "pow",
+              "copysign",
               "mulhi", "is_finite"},
              IntrinsicKind::MathUnary)
       .Case("roll", IntrinsicKind::Roll)

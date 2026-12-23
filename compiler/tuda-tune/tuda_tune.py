@@ -17,6 +17,13 @@ TPU (often a short-lived Colab VM) only does the timing:
          (JSON), keyed by kernel, problem (operand and result types, problem
          defines) and TPU kind
 
+Without a TPU, or to save time on one:
+
+  estimate  rank the candidates with a cost model (compiler/tuda-evolve/
+         estimate.py; needs numpy and tpu-opt). --db writes its first choice,
+         marked "estimated", unless the database has a measured entry; --top N
+         keeps the best N candidates and the default for `run`
+
 `tuda-cc --tune-db DB --tune-device KIND` then compiles the kernel with the
 tuned defines for that problem; `show` lists a database.
 
@@ -1071,7 +1078,8 @@ class FakeBench:
       self.table = json.load(f)
     ft = self.table.get("_finals")
     self.finals_table = ft if isinstance(ft, dict) else {}
-    self.device = {"device_kind": "fake TPU", "platform_version": "fake", "jax": ""}
+    self.device = {"device_kind": self.table.get("_device", "fake TPU"),
+                   "platform_version": "fake", "jax": ""}
 
   def compile(self, path):
     cid = os.path.basename(path).split(".")[0]
@@ -1330,6 +1338,68 @@ def pick(cand_dir, db_path, allow_unverified=False):
   return 0
 
 
+def estimate(cand_dir, kind, top=0, db_path=None, jobs=None):
+  """Ranks the candidates by estimated time: [(ms, candidate)]."""
+  evolve = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tuda-evolve")
+  if not os.path.isfile(os.path.join(evolve, "estimate.py")):
+    raise TuneError(f"estimate needs {evolve}/estimate.py (a source tree, not the installed SDK)")
+  if evolve not in sys.path:
+    sys.path.insert(0, evolve)
+  import estimate as est
+  m = load_manifest(cand_dir)
+  try:
+    ranked = est.rank_candidates(cand_dir, m, kind, jobs=jobs)
+  except (ValueError, OSError, subprocess.CalledProcessError) as e:
+    raise TuneError(f"{cand_dir}: {e}") from e
+  if top:
+    keep = {c["id"] for _, c in ranked[:top]} | {m.get("default")}
+    full = os.path.join(cand_dir, "manifest.full.json")
+    if not os.path.exists(full):
+      shutil.copy(os.path.join(cand_dir, MANIFEST), full)
+    m["candidates"] = [c for c in m["candidates"] if "file" not in c or c["id"] in keep]
+    m["build_fingerprint"] = _json_fp({
+        "kernel": m["kernel"],
+        "key": m["key"],
+        "problem": m["problem"],
+        "declarations": m["declarations"],
+        "candidates": [(c["id"], c.get("cand_fp")) for c in m["candidates"] if "file" in c],
+    })
+    with open(os.path.join(cand_dir, MANIFEST), "w") as f:
+      json.dump(m, f, indent=1)
+  if db_path:
+    ms, best = ranked[0]
+    device = est.DEVICES[est.device_name(kind)]["kind"]
+    db = load_db(db_path)
+    same = [e for e in db["entries"] if e["key"] == m["key"] and e["device"] == device]
+    if any(not e.get("estimated") for e in same):
+      print(f"{device} {m['kernel']}: {db_path} has a measured entry, kept")
+    else:
+      db["entries"] = [e for e in db["entries"] if e not in same]
+      db["entries"].append({
+          "kernel": m["kernel"],
+          "key": m["key"],
+          "device": device,
+          "problem": m["problem"],
+          "defines": {k: str(v) for k, v in best["params"].items()},
+          "ms": round(ms, 4),
+          "estimated": True,
+          "candidates": len(ranked),
+          "source": m["source"],
+          "tuned": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+      })
+      save_db(db_path, db)
+      print(f"{device} {m['kernel']}: estimated best {best['id']} -> {db_path}")
+  return ranked
+
+
+def cmd_estimate(a):
+  ranked = estimate(a.dir, a.device, top=a.top, db_path=a.db, jobs=a.jobs)
+  for ms, c in ranked[:a.top or 10]:
+    print(f"  {c['id']}: {ms:.3f} ms (estimated)")
+  print(f"{len(ranked)} candidates estimated")
+  return 0
+
+
 def cmd_pick(a):
   return pick(a.dir, a.db, allow_unverified=a.allow_unverified)
 
@@ -1339,7 +1409,8 @@ def cmd_show(a):
   for e in db["entries"]:
     d = " ".join(f"{k}={v}" for k, v in e["defines"].items())
     base = f" default {e['default']['ms']:.3f}" if "default" in e else ""
-    part = "" if e.get("complete", True) else f" partial {e['measured']}/{e['candidates']}"
+    part = " estimated" if e.get("estimated") else (
+        "" if e.get("complete", True) else f" partial {e['measured']}/{e['candidates']}")
     print(f"{e['device']}  {e['key']}\n    {d}  {e['ms']:.3f} ms{base}{part}")
   return 0
 
@@ -1431,6 +1502,15 @@ def main(argv=None):
   k.add_argument("--allow-unverified", action="store_true",
                  help="allow picking candidates measured with --no-verify")
   k.set_defaults(fn=cmd_pick)
+
+  e = sub.add_parser("estimate", help="rank the candidates with a cost model, without a TPU")
+  e.add_argument("dir")
+  e.add_argument("--device", required=True, help="v5e, v6e or a TPU kind such as 'TPU v5 lite'")
+  e.add_argument("--top", type=int, default=0,
+                 help="keep only this many candidates (and the default) for `run`")
+  e.add_argument("--db", help="write the first choice, unless there is a measured entry")
+  e.add_argument("-j", "--jobs", type=int, default=os.cpu_count() or 1)
+  e.set_defaults(fn=cmd_estimate)
 
   s = sub.add_parser("status", help="results of a candidate directory so far")
   s.add_argument("dir")

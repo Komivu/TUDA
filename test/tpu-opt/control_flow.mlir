@@ -40,7 +40,10 @@
 // SELECT:       %[[B:.*]] = vector.load
 // SELECT:       %[[M:.*]] = arith.cmpf ogt, %[[A]], %[[B]] : vector<8x128xf32>
 // SELECT:       %[[S:.*]] = arith.select %[[M]], %[[A]], %[[B]] : vector<8x128xi1>, vector<8x128xf32>
-// SELECT:       arith.maxnumf %[[S]], %{{.*}} : vector<8x128xf32>
+// fmax(x, 0): libtpu has no arith.maxnumf.
+// SELECT:       %[[G:.*]] = arith.cmpf oge, %[[S]], %[[Z:.*]] : vector<8x128xf32>
+// SELECT:       arith.select %[[G]], %[[S]], %[[Z]] : vector<8x128xi1>, vector<8x128xf32>
+// SELECT-NOT:   maxnumf
 // SELECT:       math.exp %[[B]] : vector<8x128xf32>
 
 // INT-LABEL: func.func @int_ops(

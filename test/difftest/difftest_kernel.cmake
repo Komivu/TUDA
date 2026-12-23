@@ -27,7 +27,7 @@ if(CLANGIR_CXX)
   set(cir ${WORK_DIR}/${NAME}.cir)
   run(${CLANGIR_CXX} -std=c++17 -O0 -target x86_64-unknown-linux-gnu -fclangir
       -emit-cir -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off
-      -I${INCLUDE_DIR} ${SRC} -o ${cir})
+      -fno-math-errno -I${INCLUDE_DIR} ${SRC} -o ${cir})
 else()
   set(cir ${CIR})
 endif()

@@ -777,6 +777,7 @@ TUDA_MATH_INTRIN_(clz)
 TUDA_MATH_INTRIN_(popcount)
 #undef TUDA_MATH_INTRIN_
 // atan2(a, b), pow(a, b) (jnp.arctan2, lax.pow: math.atan2, math.powf);
+// copysign(a, b): a with the sign of b (jnp.copysign);
 // mulhi(a, b): the high 32 bits of the 64-bit product of int32 / uint32
 // Tiles (lax.mulhi: arith.mulsi_extended / mului_extended).
 #define TUDA_MATH_INTRIN2_(NAME)                                               \
@@ -785,6 +786,7 @@ TUDA_MATH_INTRIN_(popcount)
       TUDA_INTRIN_BODY(#NAME, V)
 TUDA_MATH_INTRIN2_(atan2)
 TUDA_MATH_INTRIN2_(pow)
+TUDA_MATH_INTRIN2_(copysign)
 TUDA_MATH_INTRIN2_(mulhi)
 #undef TUDA_MATH_INTRIN2_
 // is_finite(x): 1 where x is neither infinite nor NaN, else 0, as int32
@@ -1100,6 +1102,7 @@ using intrin::clz;
 using intrin::popcount;
 using intrin::atan2;
 using intrin::pow;
+using intrin::copysign;
 using intrin::mulhi;
 using intrin::is_finite;
 using intrin::roll;
@@ -1403,9 +1406,9 @@ template <class V> inline V minimum(V a, V b) {
 template <class V> V minimum(V a, V b);
 #endif
 
-// More elementwise math as plain helpers: abs, ceil, floor, sin, cos and
+// More elementwise math as plain helpers: abs, ceil, floor, trunc, sin, cos and
 // round (lax.round, half away from zero) over Clang's builtins (math.absf /
-// absi, math.ceil, math.floor, math.sin, math.cos, math.round).
+// absi, math.ceil, math.floor, math.trunc, math.sin, math.cos, math.round).
 #define TUDA_ELEMENTWISE_UNARY_(NAME, BUILTIN)                                 \
   template <class V> inline V NAME(V x) { return BUILTIN(x); }
 #if TUDA_HAS_BUILTIN(__builtin_elementwise_abs)
@@ -1415,6 +1418,7 @@ TUDA_ELEMENTWISE_UNARY_(floor, __builtin_elementwise_floor)
 TUDA_ELEMENTWISE_UNARY_(sin, __builtin_elementwise_sin)
 TUDA_ELEMENTWISE_UNARY_(cos, __builtin_elementwise_cos)
 TUDA_ELEMENTWISE_UNARY_(round, __builtin_elementwise_round)
+TUDA_ELEMENTWISE_UNARY_(trunc, __builtin_elementwise_trunc)
 #else
 template <class V> V abs(V x);
 template <class V> V ceil(V x);
@@ -1422,8 +1426,20 @@ template <class V> V floor(V x);
 template <class V> V sin(V x);
 template <class V> V cos(V x);
 template <class V> V round(V x);
+template <class V> V trunc(V x);
 #endif
 #undef TUDA_ELEMENTWISE_UNARY_
+
+#ifdef __TUDA_DEVICE__
+// Elementwise builtins that ClangIR does not implement yet.
+#define __builtin_elementwise_pow(...) (::tuda::pow(__VA_ARGS__))
+#define __builtin_elementwise_copysign(...) (::tuda::copysign(__VA_ARGS__))
+#define __builtin_elementwise_popcount(...) (::tuda::popcount(__VA_ARGS__))
+#define __builtin_elementwise_maximumnum(...)                                  \
+  __builtin_elementwise_maxnum(__VA_ARGS__)
+#define __builtin_elementwise_minimumnum(...)                                  \
+  __builtin_elementwise_minnum(__VA_ARGS__)
+#endif
 
 namespace detail {
 template <class V> using elem_t = typename vector_traits<V>::element_type;

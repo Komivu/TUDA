@@ -31,6 +31,22 @@ compiler as the reference.
 
 The cases that found bugs are kept as lit tests in `test/tpu-opt/gotos.mlir`.
 
+## The optimizer
+
+`opt_fuzz.py` checks `tuda-cc --kernel-opt`: it compiles random kernels at level 0
+and at `--level`, made of what the passes rewrite and of look-alikes that they must
+leave alone, and compares the output bytes.
+
+```sh
+python3 test/fuzz/opt_fuzz.py gen --out /tmp/f --count 300 --seed 0   # compile, simulate
+python3 test/fuzz/opt_fuzz.py tpu /tmp/f                              # the same pairs on a TPU
+```
+
+`gen` runs both modules in `compiler/tuda-evolve/mosaic_sim.py`, which also reports
+a buffer used while a copy is in flight. The simulator computes with host
+arithmetic, so differences in rounding (a division folded at compile time) show
+only in `tpu`. CTest runs 60 seeds without a TPU (`tuda-cc.fuzz.optimizer`).
+
 ## Open cases
 
 Kernels that match the host on the CPU interpreter and not on the TPU v5e

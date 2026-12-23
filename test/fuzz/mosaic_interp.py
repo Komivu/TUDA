@@ -286,7 +286,7 @@ class Interp:
     return None
 
 
-def run(module_text, inputs, out_shape):
+def run(module_text, inputs, out_shape, scratch=()):
   ops = parse(module_text)
   funcs = [op for op in ops[0].regions[0].ops if op.name == "func.func"]
   kern = next(f for f in funcs if 'sym_name = "fuzz"' in f.line)
@@ -295,12 +295,13 @@ def run(module_text, inputs, out_shape):
   bm = int(m.group(1))
   out = np.zeros(out_shape, np.float32)
   grid = out_shape[0] // bm
+  scratch = [np.zeros(s, np.float32) for s in scratch]  # kept between grid steps
   for pid in range(grid):
     blocks = [x[pid * bm:(pid + 1) * bm].copy() for x in inputs]
     oblk = out[pid * bm:(pid + 1) * bm]  # a view: stores land in out
     oblk[...] = 0
     interp = Interp(ops, pid, None)
-    interp.run_region(body, [pid] + blocks + [oblk])
+    interp.run_region(body, [pid] + blocks + [oblk] + scratch)
   return out
 
 

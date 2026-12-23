@@ -3,9 +3,16 @@ include(${CMAKE_CURRENT_SOURCE_DIR}/../../TudaCompilerDeps.cmake)
 add_library(tuda_compiler STATIC
   Common.cpp
   ExtractTpuKernels.cpp
+  LocalMemory.cpp
   CIRToMosaicTypeConverter.cpp
   ConvertCIRToMosaic.cpp
+  Legalize.cpp
   MosaicCanonicalizeAndVerify.cpp
+  OptAsyncDma.cpp
+  OptLoops.cpp
+  OptPeephole.cpp
+  OptTileWiden.cpp
+  OptUtil.cpp
   SerializeMosaic.cpp
   Registration.cpp
 )
@@ -27,6 +34,7 @@ target_link_libraries(tuda_compiler PUBLIC
   MLIRMemRefDialect
   MLIRSCFDialect
   MLIRSCFTransforms
+  MLIRSCFUtils
   MLIRUBDialect
   MLIRDLTIDialect
   MLIRLLVMDialect

@@ -47,6 +47,7 @@ struct JitKernelSpec {
   std::vector<std::pair<std::string, std::string>> tune_defaults;
   std::vector<std::string> include_dirs;
   std::vector<std::string> pack_args;  // Passed via -Xpack <arg>
+  std::vector<std::string> compile_args;  // More tuda-cc arguments: {"--kernel-opt", "2"}
   std::vector<std::string> workloads;  // One tuda-tune --workload value per entry.
 };
 

@@ -198,7 +198,7 @@ Pinned upstreams (verified 2026-12-17):
   macros given by hand.
 
 * The other single-op intrinsics (elementwise math such as `reciprocal`,
-  `rsqrt`, `erf`, `exp2`, `log1p`, `sigmoid`, `pow`, `atan2`, `nextafter`; bit
+  `rsqrt`, `erf`, `exp2`, `log1p`, `sigmoid`, `pow`, `atan2`, `copysign`, `nextafter`; bit
   ops such as `clz`, `population_count`, `mulhi`; `roll`, `extract`,
   `concatenate`, `stack`, `unstack`, `pad`, `tile`, `gather`/`take_along`,
   `dynamic_slice`; reductions `reduce_*`, `argmax`/`argmin`, `top_k`; `conv`,
@@ -239,9 +239,35 @@ Pinned upstreams (verified 2026-12-17):
   first in parameter order, as Pallas. A `scoped_alloc` anywhere else is an error.
 * Device compile command (canonical; why each flag: docs/cir-findings.md):
   `clang++ -std=c++17 -O0 -target x86_64-unknown-linux-gnu -fclangir -emit-cir
-  -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off -I include k.cpp -o k.cir`.
+  -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off -fno-math-errno
+  -I include k.cpp -o k.cir`.
   Without `-Xclang -fno-clangir-call-conv-lowering` the x86_64 ABI pass rewrites
   `VmemRef` params to `!cir.ptr<!void>` and Tile args to byval pointers.
+* Locals become SSA values (`promoteDirectly` / `promoteLocals` in
+  `ExtractTpuKernels.cpp`). Scalars, Tiles and refs go through MLIR's mem2reg,
+  tried on a copy of the kernel; when a struct, array, pointer or constant table
+  is left, `LocalMemory.cpp` takes the kernel apart:
+  * an object is split into its scalar leaves, by byte offset; struct copies,
+    `memcpy` and `memset` become one load and store per leaf;
+  * a loop with a constant trip count whose variable reaches an address is
+    unrolled, as Pallas traces a Python loop over a list;
+  * a run-time index becomes a chain of `arith.select`, one per element it can
+    reach, on the index (a store selects between the old and the new value of
+    each element); a pointer that differs by path becomes an i32 address;
+  * a ref that differs by path becomes an `scf.if` around each use, since Mosaic
+    has no select of buffers.
+  The limits at the top of that file bound the number of elements, unrolled
+  operations and selects.
+* What libtpu does not compile is rewritten before the final verification
+  (`Legalize.cpp`, exact for every input), and only in kernels that have it:
+  i8 and i16 scalar arithmetic in i32, i64 in two i32, f64 in f32 where one
+  operation is rounded to f32 at once; `arith.maxnumf` / `minnumf` (`std::fmax`,
+  `__builtin_elementwise_max` on floats) and `copysign` by compares and selects;
+  scalar `trunc`, `powf`, `ctpop` and `cttz`. On the TPU the ordered float compares
+  are false for a NaN; `one` is true, like `une`.
+* `t[k]` of a Tile with a constant `k` is `vector.extract`; with a run-time `k`
+  two `tpu.dynamic_rotate` bring the element to position 0 first. `t[k] = v` is
+  `arith.select` on `tpu.iota` compared with the row and the column.
 * Plain C++ control flow lowers to `scf`, as Pallas' `lax` loops do:
   * `if`/`else`, `?:` -> `scf.if`; a scalar `?:` whose arms are side-effect
     free and cannot trap (no division, no loads, no calls) -> both arms computed,
@@ -321,6 +347,24 @@ module attributes {stable_mosaic.version = 15 : i64} {   // only after serializa
   Pallas's `vector.multi_reduction <maximumf|maxsi> [1] + vector.shape_cast +
   vector.broadcast` so Mosaic keeps zero-overhead lane-replicated reuse.
   Non-replicated inputs are left untouched.
+
+### Optimizer stage
+
+`--tuda-to-mosaic="opt-level=N fast-math=B vmem-limit-bytes=M"` (`tuda-cc --kernel-opt N
+--fast-math`; the limit is the one given to `tuda-pack`) adds passes after
+`tuda-mosaic-canonicalize-verify`, on the module described above:
+
+* Level 0 adds nothing: the module stays as the frontend and Pallas write it.
+* Levels 1 to 3 all add the same today: canonicalize, cse, `tuda-mosaic-peephole`,
+  `tuda-mosaic-async-dma`, `tuda-mosaic-tile-widen`, `tuda-mosaic-loop-opt`.
+  `fast-math` at level 0 adds the first three only.
+* Signature, function attributes, `window_params` and the transform functions do not
+  change. New buffers are `memref.alloca` in VMEM, new semaphores `tpu.sem_alloc`.
+* Without `fast-math` a pass keeps every output bit *on the TPU*. Folding a division
+  or a math function of constants breaks that, because host and TPU round them
+  differently; `OptUtil.h` has the check that the loop passes use.
+* A pass gives up on what it does not know (an op with unknown effects, an offset
+  that is not affine). It must not fail.
 
 ## 3. Serialization (`mosaic-serde`) and the custom call
 

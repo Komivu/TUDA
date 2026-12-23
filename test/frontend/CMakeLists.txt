@@ -96,7 +96,7 @@ set(TUDA_CLANGIR_CXX "" CACHE FILEPATH "ClangIR-enabled clang++ for CIR tests")
 # Canonical device compile flags (see docs/cir-findings.md for why each).
 set(TUDA_CIR_FLAGS -std=c++17 -O0 -target x86_64-unknown-linux-gnu
     -fclangir -emit-cir -Xclang -fno-clangir-call-conv-lowering
-    -ffp-contract=off -I${PROJECT_SOURCE_DIR}/include)
+    -ffp-contract=off -fno-math-errno -I${PROJECT_SOURCE_DIR}/include)
 if(TUDA_CLANGIR_CXX)
   string(REPLACE ";" "|" cir_flags "${TUDA_CIR_FLAGS}")
   set(expect

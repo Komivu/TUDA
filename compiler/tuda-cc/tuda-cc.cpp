@@ -96,6 +96,10 @@ when --link / --emit exe / --host is passed.
                         -Xpack 1000,0,4096; see tuda-pack --help)
   --mosaic-version N    Mosaic serde version (default 15, as jax without a
                         TPU backend)
+  --kernel-opt N        optimize the device code: 0 (default) keeps the lowering
+                        that matches Pallas, 1 and up rewrite it without
+                        changing any output bit (docs/optimizer.md)
+  --fast-math           also allow device rewrites that change rounding
   --i1-as-i32           carry i1 loop flags (break, return, goto) and scf.if
                         results as i32; needed only for libtpu < 0.0.55,
                         which computes nested i1 loop flags wrongly
@@ -1333,7 +1337,8 @@ int main(int argc, char** argv) {
   std::string mosaic_version = "15";
   std::string tune_db, tune_device, write_config;
   std::vector<std::pair<std::string, std::string>> tune_defaults;
-  bool i1_as_i32 = false, emit_set = false;
+  bool i1_as_i32 = false, emit_set = false, fast_math = false;
+  int kernel_opt = 0;
   std::vector<std::string> clang_extra, pack_extra, host_srcs, host_extra, host_link_extra;
   std::string host_opt;
   for (int i = 1; i < argc; ++i) {
@@ -1378,6 +1383,12 @@ int main(int argc, char** argv) {
     }
     else if (a == "--mosaic-version") mosaic_version = next();
     else if (a == "--i1-as-i32") i1_as_i32 = true;
+    else if (a == "--fast-math") fast_math = true;
+    else if (a == "--kernel-opt") {
+      std::string v = next();
+      if (v.size() != 1 || v[0] < '0' || v[0] > '3') Die("--kernel-opt expects 0 to 3, got " + v);
+      kernel_opt = v[0] - '0';
+    }
     else if (a == "--keep-temps") keep = next();
     else if (a == "--clang") clang_flag = next();
     else if (a == "--tpu-opt") opt_flag = next();
@@ -1462,7 +1473,7 @@ int main(int argc, char** argv) {
   std::string clang = FindTool(clang_flag, "TUDA_CLANGIR_CXX", "clang++", TUDA_CC_DEFAULT_CLANG);
   std::vector<std::string> cc = {clang, "-std=c++17", "-O0", "-target", "x86_64-unknown-linux-gnu",
                                  "-fclangir", "-emit-cir", "-Xclang",
-                                 "-fno-clangir-call-conv-lowering", "-ffp-contract=off",
+                                 "-fno-clangir-call-conv-lowering", "-ffp-contract=off", "-fno-math-errno",
                                  "-D__TUDA_DEVICE__=1", "-I" + DirOf(src)};
   if (std::string dev_inc = FindDeviceInclude(); !dev_inc.empty())
     cc.push_back("-I" + dev_inc);
@@ -1528,7 +1539,14 @@ int main(int argc, char** argv) {
   for (const Group& g : groups) kernelList += (kernelList.empty() ? "" : ",") + g.kernel;
   std::string bodyPattern = tmp + "/" + (multi ? "%k" : base) + ".mosaic.bc";
   std::string pipeline = kernelList.empty() ? "" : "kernel=" + kernelList;
-  if (i1_as_i32) pipeline += (pipeline.empty() ? "" : " ") + std::string("i1-as-i32=true");
+  auto addOption = [&](const std::string& o) { pipeline += (pipeline.empty() ? "" : " ") + o; };
+  if (i1_as_i32) addOption("i1-as-i32=true");
+  if (kernel_opt) addOption("opt-level=" + std::to_string(kernel_opt));
+  if (fast_math) addOption("fast-math=true");
+  if (kernel_opt)
+    for (size_t i = 0; i + 1 < pack_extra.size(); ++i)
+      if (pack_extra[i] == "--vmem-limit-bytes")
+        addOption("vmem-limit-bytes=" + pack_extra[i + 1]);
   Run({opt, cir, pipeline.empty() ? "--tuda-to-mosaic" : "--tuda-to-mosaic=" + pipeline,
        "--mlir-print-op-on-diagnostic=false", "-o", mosaic,
        "--emit-mosaic-bytecode=" + bodyPattern, "--mosaic-version=" + mosaic_version});

@@ -110,6 +110,36 @@ class Estimator(unittest.TestCase):
       c2 = dict(c, vmem_bytes=200 << 20)
       self.assertFalse(est.estimate_ms(c2, dev, {})[2])
 
+  def test_model_2(self):
+    import estimate as est
+    from mosaic_sim import Cost
+    cal = {"v5e": {"model": 2, "params": est.DEFAULT2}}
+
+    def ms(steps=4, live=1 << 20, **k):
+      step = dict({k: 0 for k in Cost.KEYS}, peak_vreg_bytes=live)
+      step.update(mxu_rows128=1 << 18, vpu32=1 << 22, hbm_rd=1 << 20, **k)
+      return est.estimate_ms(dict(step, vmem_bytes=0, per_step=[step] * steps), "v5e", cal)
+
+    base, parts, _ = ms()
+    self.assertEqual(parts["steps"], 4)
+    self.assertEqual(parts["spill"], 0)
+    for more in ({"steps": 5}, {"eup": 1 << 22}, {"live": 64 << 20}, {"hbm_wr": 1 << 30}):
+      self.assertGreater(ms(**more)[0], base, more)
+
+  def test_fit_recovers_the_order(self):
+    import estimate as est
+    r = np.random.default_rng(0)
+    truth = np.array([est.DEFAULT2[k] * f for k, f in zip(est.PARAMS2, r.uniform(0.5, 2, 11))])
+    samples = []
+    for i in range(60):
+      f = np.concatenate([r.uniform(0, 1e-3, (1, 8)), r.uniform(0, 1, (1, 1))], 1)
+      feats = (f, np.array([r.integers(1, 9)]), f[0, 7])
+      samples.append((feats, est.model2_ms(truth, feats), str(i)))
+    p, _ = est.fit({"a": samples[:30], "b": samples[30:]}, starts=1)
+    rep = est.rank_report(p, samples, "0")
+    self.assertGreater(rep["spearman"], 0.98)
+    self.assertIn("source_default", rep)
+
   def test_vreg_spill_penalty(self):
     import estimate as est
     from mosaic_sim import Cost

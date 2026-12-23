@@ -28,7 +28,7 @@ candidates that already look right and fast.
 |---|---|
 | `tuda_evolve.py` | the loop: `init`, `prompt`, `propose`, `gate`, `pack`, `ingest`, `status`, `queue` |
 | `mosaic_sim.py` | runs the Mosaic MLIR that `tuda-cc` emits on the CPU: exact int8, bf16 rounding, every DMA tracked (writes into a buffer with a DMA in flight, a source changed before its DMA was waited on, a wait that would hang, a DMA still running at the end, reads of uninitialised scratch, which is filled with NaN / random bits). Cost mode counts MXU passes, VPU / load / store words, HBM bytes, grid steps, and SSA last-use `peak_vreg_bytes` (4 KiB-aligned VREG liveness, excluding `arith.constant`, `vector.shape_cast`, and `tpu.bitcast`) without doing the math |
-| `estimate.py` | time estimate from those counts: per step max(compute, HBM) plus a deterministic VREG spill penalty `max(0, peak_vreg_bytes - vregs) * 2 / vmem_bw` (`v5e`: `128 KiB` / `4 TB/s`, `v6e`: `256 KiB` / `8 TB/s`), a per-step and a prologue overhead, and per-unit rates fitted to the measured tuda-tune results of the device (`calibrate`); a static, roofline-style estimate used to rank and prune |
+| `estimate.py` | time estimate from those counts: per step max(compute, HBM), a fixed cost per step and for the prologue, and a penalty for steps whose live tiles pass 34 MB. The rates are fitted per device to measured `tuda-tune` results (`calibrate`). `tuda_tune.py estimate` uses it to choose or prune configurations of any tunable kernel |
 | `evolve_lib.py` | lint, declarations (via `tuda-tune`), cached builds and cost counts, the CPU correctness check, the variant and experience stores |
 | `proposers.py` | where variants come from: `dir` (files a person or an agent session wrote), `command` (any program), `replay` (tests), `anthropic` (the Claude API; refuses to run without `--yes-spend`, since it is billed) |
 | `tpu_judge.py` | the only place speed is decided, on the TPU (below) |
@@ -84,18 +84,31 @@ makes the bundle for when the machine comes up.
 
 ```sh
 python3 compiler/tuda-evolve/estimate.py calibrate --device v5e \
-    --target w8a8_convrot_gemm --data ff2=gm_12288_3072.jsonl \
-    --data ff1=gm_3072_12288.jsonl --data attn=gm_3072_3072.jsonl \
-    -o tune/evolve/estimator.json
+    tune_out/fa4096 tune_out/gm_ff1 ... -o tune/evolve/estimator.json
 ```
 
-The `--data` files are `tuda-tune` results (`*.jsonl`). The report gives,
-per problem with that problem held out of the fit, the rank correlation of
-estimate and measurement and how many of the 5 fastest configurations the
-estimate puts in its top 10. With the W8A8 GEMM measurements the held-out
-rank correlation is about 0.8 to 0.85 on v5e and 0.84 to 0.94 on v6e: good
-enough to drop the clearly slow half, not to pick the winner, which is the
-judge's job.
+The arguments are `tuda-tune` directories (`build` and `run` done). Each problem
+is also held out of the fit once, to see what the model does with a problem it
+has not seen. On a v5e (2,036 configurations, 2026-12-23), slowdown against the
+best measured configuration:
+
+| held out | configurations | first choice | best of its first 12 | default in the source |
+|---|---|---|---|---|
+| flash attention, S=2048 | 416 | 1.9% | 0% | 27% |
+| flash attention, S=4096 | 416 | 7.4% | 0% | 21% |
+| int8 flash attention, S=4096 | 64 | 0% | 0% | 59% |
+| W8A8 GEMM 4096x3072x3072 | 386 | 2.2% | 0% | 14% |
+| W8A8 GEMM 4096x3072x12288 | 471 | 0.1% | 0% | 7% |
+| W8A8 GEMM 4096x12288x3072 | 283 | 7.9% | 6.3% | 11% |
+
+In every row another shape of the same kernel, or a close relative, was in the
+fit. Fitted on the GEMM alone, the first choice for the attention kernels is
+between 0 and 23% off. So the model replaces the source's defaults when there is
+no TPU at hand, and it shortens a search on one; it does not replace the search.
+The absolute times are off by 5 to 20%.
+
+The v6e still has the older fit, on GEMM measurements only (rank correlation
+0.84 to 0.93 held out).
 
 ## Who proposes
 

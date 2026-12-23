@@ -12,6 +12,7 @@
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
 #include "mlir/IR/DialectRegistry.h"
 #include "mlir/Pass/PassRegistry.h"
+#include "mlir/Transforms/Passes.h"
 
 #ifdef TUDA_HAVE_MOSAIC
 #include "xla/mosaic/dialect/tpu/tpu_dialect.h"
@@ -34,13 +35,42 @@ struct TudaToMosaicOptions : PassPipelineOptions<TudaToMosaicOptions> {
       llvm::cl::desc("Carry i1 loop flags and scf.if results as i32 (for "
                      "libtpu < 0.0.55)"),
       llvm::cl::init(false)};
+  Option<int> optLevel{
+      *this, "opt-level",
+      llvm::cl::desc("Device-code optimization level (0: the Pallas-equivalent "
+                     "lowering; 1 and up: bit-exact rewrites)"),
+      llvm::cl::init(0)};
+  Option<bool> fastMath{
+      *this, "fast-math",
+      llvm::cl::desc("Also allow rewrites that change rounding"),
+      llvm::cl::init(false)};
+  Option<int64_t> vmemLimitBytes{
+      *this, "vmem-limit-bytes",
+      llvm::cl::desc("VMEM the kernel may use, as given to tuda-pack"),
+      llvm::cl::init(0)};
 };
 } // namespace
+
+void addMosaicOptimizationPasses(OpPassManager &pm,
+                                 const OptimizeOptions &options) {
+  if (options.level <= 0 && !options.fastMath)
+    return;
+  pm.addPass(createCanonicalizerPass());
+  pm.addPass(createCSEPass());
+  pm.addPass(createMosaicLegalizePass());
+  pm.addPass(createMosaicPeepholePass(options.fastMath));
+  if (options.level <= 0)
+    return;
+  pm.addPass(createMosaicAsyncDmaPass(options.vmemLimitBytes));
+  pm.addPass(createMosaicTileWidenPass(options.fastMath));
+  pm.addPass(createMosaicLoopOptPass(options.vmemLimitBytes, options.fastMath));
+}
 
 void buildTudaToMosaicPipeline(OpPassManager &pm,
                                const ExtractTpuKernelsOptions &options) {
   pm.addPass(createExtractTpuKernelsPass(options));
   pm.addPass(createConvertCIRToMosaicPass());
+  addMosaicOptimizationPasses(pm, options.optimize);
   pm.addPass(createMosaicCanonicalizeAndVerifyPass(options.i1AsI32));
 }
 
@@ -49,18 +79,26 @@ void buildTudaToMosaicPipeline(OpPassManager &pm,
   const std::vector<std::string> &ks = options.kernels;
   if (ks.size() <= 1 && !(ks.size() == 1 && ks[0] == "*")) {
     buildTudaToMosaicPipeline(
-        pm, ExtractTpuKernelsOptions{ks.empty() ? "" : ks[0], options.i1AsI32});
+        pm, ExtractTpuKernelsOptions{ks.empty() ? "" : ks[0], options.i1AsI32,
+                                     options.optimize});
     return;
   }
   pm.addPass(createSplitTpuKernelsPass(ks));
   buildTudaToMosaicPipeline(pm.nest<ModuleOp>(),
-                            ExtractTpuKernelsOptions{"", options.i1AsI32});
+                            ExtractTpuKernelsOptions{"", options.i1AsI32,
+                                                     options.optimize});
 }
 
 void registerTudaPasses() {
+  registerPass([] { return createCanonicalizerPass(); }); // for the lit tests
   registerPass([] { return createExtractTpuKernelsPass(); });
   registerPass([] { return createSplitTpuKernelsPass(); });
   registerPass([] { return createConvertCIRToMosaicPass(); });
+  registerPass([] { return createMosaicLegalizePass(); });
+  registerPass([] { return createMosaicPeepholePass(); });
+  registerPass([] { return createMosaicLoopOptPass(); });
+  registerPass([] { return createMosaicTileWidenPass(); });
+  registerPass([] { return createMosaicAsyncDmaPass(); });
   registerPass([] { return createMosaicCanonicalizeAndVerifyPass(); });
   registerPass([] {
     return createEmitMosaicBytecodePass("-", kDefaultMosaicVersion);
@@ -73,7 +111,9 @@ void registerTudaPasses() {
         buildTudaToMosaicPipeline(
             pm, TudaToMosaicPipelineOptions{
                     std::vector<std::string>(o.kernel.begin(), o.kernel.end()),
-                    o.i1AsI32});
+                    o.i1AsI32,
+                    OptimizeOptions{o.optLevel, o.fastMath,
+                                    o.vmemLimitBytes}});
       });
 #ifdef TUDA_HAVE_MOSAIC
   tpu::registerMosaicSerdePass();

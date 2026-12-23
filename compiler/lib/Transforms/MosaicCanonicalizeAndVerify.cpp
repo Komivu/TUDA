@@ -6,6 +6,7 @@
 // for 8-bit elements, as tuda::sublane_tile_v), every func verifies.
 
 #include "Common.h"
+#include "Legalize.h"
 #include "tuda/compiler/Passes.h"
 
 #include "mlir/Conversion/ReconcileUnrealizedCasts/ReconcileUnrealizedCasts.h"
@@ -105,6 +106,26 @@ struct CmpExtBoolWithZero : OpRewritePattern<arith::CmpIOp> {
       return success();
     }
     return failure();
+  }
+};
+
+// A double literal used as a float (full<float>(0.1), float(0.1)) is an
+// arith.truncf of an f64 constant. arith folds that only when no bit is lost,
+// and the TPU has no f64, so round it here the way C++ does.
+struct RoundF64Constant : OpRewritePattern<arith::TruncFOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(arith::TruncFOp op,
+                                PatternRewriter &rw) const override {
+    auto to = dyn_cast<FloatType>(op.getType());
+    FloatAttr c;
+    if (!to || !op.getIn().getType().isF64() ||
+        !matchPattern(op.getIn(), m_Constant(&c)))
+      return failure();
+    APFloat v = c.getValue();
+    bool lost;
+    v.convert(to.getFloatSemantics(), APFloat::rmNearestTiesToEven, &lost);
+    rw.replaceOpWithNewOp<arith::ConstantOp>(op, rw.getFloatAttr(to, v));
+    return success();
   }
 };
 
@@ -612,15 +633,23 @@ struct MosaicCanonicalizeAndVerifyPass
     // select. Doing it here lets BroadcastSelectCondition fix that select.
     pm.addPass(createCSEPass());
     pm.addPass(createCanonicalizerPass());
-    if (failed(runPipeline(pm, module)))
-      return signalPassFailure();
-    {
+    auto canonicalize = [&]() -> LogicalResult {
+      if (failed(runPipeline(pm, module)))
+        return failure();
       RewritePatternSet ps(module.getContext());
-      ps.add<ExtSIAndOneToExtUI, CmpExtBoolWithZero, BroadcastSelectCondition,
-             FoldLaneReplicatedExtractBroadcast>(module.getContext());
-      if (failed(applyPatternsGreedily(module, std::move(ps))))
+      ps.add<ExtSIAndOneToExtUI, CmpExtBoolWithZero, RoundF64Constant,
+             BroadcastSelectCondition, FoldLaneReplicatedExtractBroadcast>(
+          module.getContext());
+      return applyPatternsGreedily(module, std::move(ps));
+    };
+    if (failed(canonicalize()))
+      return signalPassFailure();
+    bool legalized = false;
+    for (auto f : module.getOps<func::FuncOp>())
+      if (failed(legalizeForTpu(f, &legalized)))
         return signalPassFailure();
-    }
+    if (legalized && failed(canonicalize()))
+      return signalPassFailure();
     if (i1AsI32) {
       widenWhileI1(module);
       widenIfI1(module);
@@ -631,6 +660,9 @@ struct MosaicCanonicalizeAndVerifyPass
       if (failed(runPipeline(cse, module)))
         return signalPassFailure();
     }
+
+    for (auto f : module.getOps<func::FuncOp>())
+      f->removeAttr(kMayAliasAttr);
 
     // 1. No CIR left.
     WalkResult wr = module.walk([&](Operation *op) {
@@ -657,6 +689,21 @@ struct MosaicCanonicalizeAndVerifyPass
         if (isa<cir::CIRDialect>(a.getValue().getDialect()))
           return bad("attribute");
       return WalkResult::advance();
+    });
+    if (wr.wasInterrupted())
+      return signalPassFailure();
+
+    // libtpu would reject this too, but only on the TPU machine.
+    wr = module.walk([&](Operation *op) {
+      auto isF64 = [](Type t) { return getElementTypeOrSelf(t).isF64(); };
+      if (llvm::none_of(op->getOperandTypes(), isF64) &&
+          llvm::none_of(op->getResultTypes(), isF64))
+        return WalkResult::advance();
+      if (op->hasTrait<OpTrait::ConstantLike>())
+        return WalkResult::advance();  // report the op that uses it
+      op->emitError("double arithmetic in a TPU kernel: the TPU has no 64-bit "
+                    "floating point; use float (0.1f, not 0.1)");
+      return WalkResult::interrupt();
     });
     if (wr.wasInterrupted())
       return signalPassFailure();

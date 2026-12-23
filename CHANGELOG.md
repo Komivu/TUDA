@@ -2,10 +2,32 @@
 
 ## Unreleased
 
+### Compiler
+
+- `tuda-cc --kernel-opt 1..3` optimizes the device code without changing an output
+  bit, and `--fast-math` adds rewrites that change rounding: software pipelining of
+  blocking copies, widening and strip-mining of tile loops, loop splitting,
+  unswitching, unrolling, invariant code motion. The default is level 0, which emits
+  the same module as before. See [docs/optimizer.md](docs/optimizer.md).
+- `JitKernelSpec::compile_args` passes such options from the C++ JIT.
+- A `double` constant in a kernel is rounded at compile time. Run-time `double`
+  arithmetic is an error with a source line; libtpu used to reject the module.
+- `tuda_tune.py estimate` chooses a configuration by a cost model, without a TPU. The
+  model is fitted to 2,036 measured v5e configurations. The JIT's `fast` mode now uses
+  it; before, it ranked candidates by a formula that ignored the kernel.
+- `test/fuzz/opt_fuzz.py` compares optimized and unoptimized random kernels byte for
+  byte, in the simulator and on a TPU.
+
 ### Kernel programming
 
 - Two-input `emit_pipeline<Grid, BM, XBuf, YBuf>` supports independent input
   prefetch depths for same-shaped, same-dtype, fully tiled 2-D arrays.
+- Kernels may use structs, arrays, `std::array`, pointers into locals and
+  `constexpr` tables with run-time indices, 8, 16 and 64-bit integers, float
+  comparisons, `std::` math functions and single Tile elements (`t[k]`). The
+  [C++ subset](README.md#current-c-subset-limitations) lists what is missing.
+- `std::fmax` and `__builtin_elementwise_max` / `min` on floats compile for the
+  TPU; before, libtpu rejected them.
 - `RemoteDma` binds the transfer endpoints and semaphores. Separate
   `wait_send()` and `wait_recv()` may replace the existing combined wait.
   This does not add multi-device execution to the standalone PJRT runtime.

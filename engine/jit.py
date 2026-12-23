@@ -5,9 +5,9 @@ Supports four autotune modes:
   - "off"  : compile with explicit defines / defaults (ignore tune DB).
   - "db"   : look up tune DB for device, falling back to defaults.
   - "miss" : on a DB miss, run tuda_tune.py build + run --db and persist winner.
-  - "fast" : on a DB miss, build candidates, rank statically with the TPU
-             roofline + VREG spill model (compiler/tuda-evolve/estimate.py),
-             prune to Top-K + default, and time only those on the live TPU.
+  - "fast" : on a DB miss, build candidates, rank them with the cost model
+             (tuda_tune.py estimate) and time only the Top-K and the default
+             on the live TPU.
 """
 
 import hashlib
@@ -145,74 +145,6 @@ def _device_preset(device):
   return "v5e"
 
 
-def _fast_prune_manifest(cand_dir, device, top_k=12):
-  """Score candidates analytically using tile-count + roofline heuristics and
-  retain Top-K + default in manifest.json (saving full candidate list alongside)."""
-  mpath = os.path.join(cand_dir, "manifest.json")
-  with open(mpath) as f:
-    m = json.load(f)
-  cands = [c for c in m["candidates"] if "file" in c]
-  if len(cands) <= top_k + 1:
-    return m, len(cands)
-
-  preset = _device_preset(device)
-  vreg_limit = 256 * 1024 if preset == "v6e" else 128 * 1024
-  vmem_limit = 100 * 1024 * 1024
-
-  # Try loading compiler/tuda-evolve/estimate.py for roofline params.
-  specs = None
-  try:
-    if EVOLVE_DIR not in sys.path:
-      sys.path.insert(0, EVOLVE_DIR)
-    import estimate as est  # noqa: E402
-    specs = est.DEFAULT_DEVICES.get(preset)
-  except Exception:  # noqa: BLE001
-    specs = None
-
-  def score_cand(c):
-    p = c["params"]
-    bm = int(p.get("GM_BM", p.get("FA_BQ", p.get("ZI_BS", 256))))
-    bn = int(p.get("GM_BN", p.get("FA_BK", 256)))
-    kc = int(p.get("GM_KC", 0))
-    nbuf = int(p.get("GM_NBUF", 0))
-    # Prefer balanced, larger tiles that avoid VREG spill and fit VMEM.
-    est_bytes = bm * bn * 2
-    if kc:
-      est_bytes += (bm * kc + bn * kc) * max(1, nbuf)
-    vmem_pen = 1e6 if est_bytes > vmem_limit else 0.0
-    vreg_est = bm * 128 * 4
-    vreg_pen = max(0, vreg_est - vreg_limit) / 1024.0
-    if specs is not None and kc:
-      # Approximate roofline: larger K-chunk & pipeline depth reduce HBM stalls.
-      hbm_factor = 1.0 / (1.0 + 0.15 * min(nbuf, 3))
-      tile_eff = 1.0 / max(1.0, (bm * bn) / (512.0 * 512.0))
-      return vmem_pen + vreg_pen * 0.05 + hbm_factor * (0.4 + tile_eff) - 0.01 * int(p.get("FA_ONES", 0))
-    return vmem_pen + vreg_pen * 0.05 + (1.0 / max(1, bm * bn)) * 1e6 - 0.01 * int(p.get("FA_ONES", 0))
-
-  default_id = m.get("default")
-  ranked = sorted(cands, key=score_cand)
-  keep_ids = {c["id"] for c in ranked[:top_k]}
-  if default_id:
-    keep_ids.add(default_id)
-  pruned = [c for c in m["candidates"] if "file" not in c or c["id"] in keep_ids]
-  with open(os.path.join(cand_dir, "manifest.full.json"), "w") as f:
-    json.dump(m, f, indent=1)
-  m["candidates"] = pruned
-  m["fast_pruned_from"] = len(cands)
-  m["fast_pruned_to"] = sum("file" in c for c in pruned)
-  # Recompute build_fingerprint to match the pruned candidate set.
-  m["build_fingerprint"] = tt._json_fp({
-      "kernel": m["kernel"],
-      "key": m["key"],
-      "problem": m["problem"],
-      "declarations": m["declarations"],
-      "candidates": [(r["id"], r.get("cand_fp")) for r in pruned if "file" in r],
-  })
-  with open(mpath, "w") as f:
-    json.dump(m, f, indent=1)
-  return m, m["fast_pruned_to"]
-
-
 class CompiledKernel:
   def __init__(self, stablehlo_path, config_path, cache_key, cache_hit):
     self.stablehlo_path = stablehlo_path
@@ -309,7 +241,13 @@ class JitSession:
     if b_rc != 0:
       raise tt.TuneError(f"autotune build failed for {kernel_name}")
     if self.autotune == "fast":
-      _fast_prune_manifest(cand_dir, self.device, top_k=self.fast_top_k)
+      tpu_opt = Path(self.tuda_cc).resolve().parent.parent / "tpu-opt" / "tpu-opt"
+      if tpu_opt.is_file():
+        os.environ.setdefault("TUDA_TPU_OPT", str(tpu_opt))
+      try:
+        tt.estimate(cand_dir, self.device, top=self.fast_top_k)
+      except tt.TuneError as e:
+        print(f"jit: no estimate, timing every candidate: {e}", file=sys.stderr)
     rargv = ["run", cand_dir, "--db", self.tune_db,
              "--iters", str(self.iters),
              "--finals", str(self.finals),

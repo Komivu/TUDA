@@ -2,6 +2,7 @@
 """CPU tests for engine/jit.py and engine/resolve_config.py."""
 
 import argparse
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -121,16 +122,19 @@ pathlib.Path(args[args.index('--write-config')+1]).write_text(json.dumps({{"cach
   def test_fast_prune_and_cache_hit(self):
     if not ARGS.tuda_cc:
       self.skipTest("needs --tuda-cc")
+    if importlib.util.find_spec("numpy") is None:
+      self.skipTest("the cost model needs numpy")
     src = os.path.join(HERE, "tune_add_kernel.cpp")
     db = os.path.join(self.tmp, "db.json")
     fake = os.path.join(self.tmp, "fake.json")
     with open(fake, "w") as f:
-      json.dump({"ADD_BM8": 2.0, "ADD_BM16": 0.9, "ADD_BM32": 0.6, "ADD_BM64": 0.4}, f)
+      json.dump({"_device": "TPU v5 lite", "ADD_BM8": 2.0, "ADD_BM16": 0.9,
+                 "ADD_BM32": 0.6, "ADD_BM64": 0.4}, f)
     sess = tuda_jit.JitSession(
         cache_dir=os.path.join(self.tmp, "cache"),
         tuda_cc=ARGS.tuda_cc,
         tune_db=db,
-        device="fake TPU",
+        device="TPU v5 lite",
         autotune="fast",
         fast_top_k=2,
         iters=2,
@@ -150,7 +154,8 @@ pathlib.Path(args[args.index('--write-config')+1]).write_text(json.dumps({{"cach
     self.assertTrue(os.path.exists(db))
     with open(db) as f:
       e = json.load(f)["entries"][0]
-    self.assertEqual(e["device"], "fake TPU")
+    self.assertEqual(e["device"], "TPU v5 lite")
+    self.assertNotIn("estimated", e)
     self.assertIn("ADD_BM", e["defines"])
     # Check pruned manifest exists and reduced candidate count to <= top_k + 1.
     auto_dirs = [d for d in os.listdir(sess.cache_dir) if d.startswith("autotune_")]
@@ -170,34 +175,14 @@ pathlib.Path(args[args.index('--write-config')+1]).write_text(json.dumps({{"cach
     self.assertTrue(k2.cache_hit)
     self.assertEqual(k2.cache_key, k1.cache_key)
 
-  def test_fast_prune_unit_synthetic(self):
-    # Pure CPU test without tuda-cc: verify _fast_prune_manifest retains Top-K + default.
-    cdir = os.path.join(self.tmp, "cand")
-    os.makedirs(cdir)
-    cands = []
-    for bm in (128, 256, 384, 512, 1024, 2048):
-      cands.append({
-          "id": f"GM_BM{bm}_GM_BN512_GM_KC3072_GM_NBUF2",
-          "params": {"GM_BM": bm, "GM_BN": 512, "GM_KC": 3072, "GM_NBUF": 2},
-          "file": f"GM_BM{bm}.stablehlo.mlir",
-          "cand_fp": f"fp{bm}",
-      })
-    manifest = {
-        "tuda_tune": 1,
-        "kernel": "w8a8_convrot_gemm",
-        "key": "k",
-        "problem": {},
-        "declarations": {},
-        "default": cands[0]["id"],
-        "candidates": cands,
-    }
-    with open(os.path.join(cdir, "manifest.json"), "w") as f:
-      json.dump(manifest, f)
-    pruned, count = tuda_jit._fast_prune_manifest(cdir, "TPU v6 lite", top_k=2)
-    ids = {c["id"] for c in pruned["candidates"]}
-    self.assertEqual(count, 3)
-    self.assertIn(cands[0]["id"], ids)  # default retained
-    self.assertEqual(pruned["fast_pruned_from"], 6)
+  def test_fast_without_a_model(self):
+    # A device the cost model does not know: every candidate is timed.
+    with patch.object(tuda_jit.tt, "main", return_value=0) as main:
+      with patch.object(tuda_jit.tt, "estimate", side_effect=tuda_jit.tt.TuneError("no model")):
+        sess = tuda_jit.JitSession(cache_dir=self.tmp, tuda_cc="none", device="TPU v9",
+                                   tune_db=os.path.join(self.tmp, "db.json"), autotune="fast")
+        sess._run_autotune("k.cpp", "k", "k", [], [], {})
+    self.assertEqual([c.args[0][0] for c in main.call_args_list], ["build", "run"])
 
 
 if __name__ == "__main__":

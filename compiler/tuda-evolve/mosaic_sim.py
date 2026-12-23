@@ -30,6 +30,15 @@ luck fails here before it costs TPU time:
   - a DMA source that changes between start and wait is reported as a race;
   - a wait with no DMA in flight on its semaphore, a DMA still in flight at the
     end of the kernel, and an out-of-bounds load or store are errors.
+
+With tpu=True, for the optimizer's fuzzer, float arithmetic has the traits of a
+v5e that a rewrite can trip over (measured with libtpu 0.0.55):
+  - denormals are flushed to zero, a NaN result is 0x7fc00000, and division, exp,
+    ... are off by one bit for half of the operands, so not what MLIR folds;
+  - an op libtpu simplifies returns its operand as it is, denormals and NaN
+    payloads included: x + 0, x - 0, x * 1, x / 1, max(x, -inf), min(x, inf),
+    max(x, x), min(x, x). It sees such an operand when it is a literal, also
+    through a buffer, but not through a loop.
 """
 import argparse
 import math
@@ -215,10 +224,13 @@ class Module:
     self.funcs = {}
     for op in ops:
       if op.name == "func.func":
-        name = re.search(r'sym_name = "(\w+)"', op.line).group(1)
+        # A module read back from bytecode has the name after the body.
+        name = re.search(r'sym_name = "(\w+)"', f"{op.line} {op.attrs}").group(1)
         self.funcs[name] = op
     kernels = [f for f in self.funcs.values() if "window_params" in f.attrs or
                "iteration_bounds" in f.attrs]
+    if not kernels:   # grid=none: one invocation, no windows
+      kernels = [f for f in self.funcs.values() if "scratch_operands" in f.attrs]
     if len(kernels) != 1:
       raise Unsupported(f"expected one kernel, found {len(kernels)}")
     self.kernel = kernels[0]
@@ -240,6 +252,8 @@ class Module:
                              tuple(int(x) for x in b.group(1).split(",")) if b else None))
     body = self.kernel.regions[0]
     self.arg_names, self.arg_types = body.args, body.arg_types
+    if not self.windows and "iteration_bounds" not in a:
+      self.windows = [(None, None)] * (len(body.args) - self.n_prefetch - self.n_scratch)
 
 
 # ---------------------------------------------------------------- values
@@ -292,21 +306,23 @@ class Ref:
   offs and ext are the view's box in the root's coordinates (root rank);
   dims maps each of the view's own dimensions to a root dimension (squeezed
   unit dimensions have none)."""
-  __slots__ = ("root", "space", "dtype", "shape", "offs", "ext", "dims", "arr")
+  __slots__ = ("root", "space", "dtype", "shape", "offs", "ext", "dims", "arr", "ids")
 
-  def __init__(self, root, space, dtype, shape, offs, arr, ext=None, dims=None):
+  def __init__(self, root, space, dtype, shape, offs, arr, ext=None, dims=None, ids=None):
     self.root, self.space, self.dtype, self.shape = root, space, dtype, tuple(shape)
     self.offs = tuple(offs)
     self.ext = tuple(ext) if ext is not None else tuple(shape)
     self.dims = tuple(dims) if dims is not None else tuple(range(len(shape)))
     self.arr = arr
+    self.ids = ids   # tpu mode: what each element is known to be (Sim.ids)
 
-  def sub(self, idx, shape, arr):
+  def sub(self, idx, shape, arr, ids=None):
     offs, ext = list(self.offs), list(self.ext)
     for d, i, s in zip(self.dims, idx, shape):
-      offs[d] += i
-      ext[d] = s
-    return Ref(self.root, self.space, self.dtype, shape, offs, arr, ext, self.dims)
+      if d is not None:   # else a slice of a reshaped ref: keep the whole box
+        offs[d] += i
+        ext[d] = s
+    return Ref(self.root, self.space, self.dtype, shape, offs, arr, ext, self.dims, ids)
 
 
 def poison(shape, dtype, rng):
@@ -347,6 +363,11 @@ class Yield(Exception):
     self.vals = vals
 
 
+class Condition(Exception):
+  def __init__(self, go, vals):
+    self.go, self.vals = go, vals
+
+
 class Return(Exception):
   pass
 
@@ -354,7 +375,7 @@ class Return(Exception):
 CMPI = {0: lambda a, b: a == b, 1: lambda a, b: a != b, 2: lambda a, b: a < b,
         3: lambda a, b: a <= b, 4: lambda a, b: a > b, 5: lambda a, b: a >= b,
         6: lambda a, b: a < b, 7: lambda a, b: a <= b, 8: lambda a, b: a > b,
-        9: lambda a, b: a >= b}
+        9: lambda a, b: a >= b}   # 6 to 9 on unsigned() operands
 CMPF = {1: np.equal, 2: np.greater, 3: np.greater_equal, 4: np.less,
         5: np.less_equal, 6: np.not_equal, 8: np.equal, 9: np.greater,
         10: np.greater_equal, 11: np.less, 12: np.less_equal, 13: np.not_equal}
@@ -362,43 +383,126 @@ CMPF = {1: np.equal, 2: np.greater, 3: np.greater_equal, 4: np.less,
 FBIN = {"arith.addf": np.add, "arith.subf": np.subtract, "arith.mulf": np.multiply,
         "arith.divf": np.divide, "arith.maximumf": np.maximum,
         "arith.minimumf": np.minimum, "arith.maxnumf": np.fmax,
-        "arith.minnumf": np.fmin, "math.powf": np.power}
+        "arith.minnumf": np.fmin, "math.powf": np.power,
+        "math.copysign": np.copysign, "arith.remf": np.fmod,
+        "math.atan2": np.arctan2}
 IBIN = {"arith.addi": lambda a, b: a + b, "arith.subi": lambda a, b: a - b,
         "arith.muli": lambda a, b: a * b,
         "arith.andi": lambda a, b: a & b, "arith.ori": lambda a, b: a | b,
         "arith.xori": lambda a, b: a ^ b,
         "arith.maxsi": np.maximum, "arith.minsi": np.minimum,
         "arith.shli": lambda a, b: a << b, "arith.shrsi": lambda a, b: a >> b}
+# The same on operands read as unsigned numbers.
+UBIN = {"arith.divui": lambda a, b: a // b, "arith.remui": lambda a, b: a % b,
+        "arith.shrui": lambda a, b: a >> b,
+        "arith.maxui": np.maximum, "arith.minui": np.minimum}
 FUN = {"math.absf": np.abs, "math.roundeven": np.rint, "math.exp": np.exp,
        "math.exp2": np.exp2, "math.log": np.log, "math.tanh": np.tanh,
        "math.sqrt": np.sqrt, "math.rsqrt": lambda x: 1 / np.sqrt(x),
        "math.floor": np.floor, "math.ceil": np.ceil, "arith.negf": np.negative,
+       "math.trunc": np.trunc, "math.log2": np.log2, "math.log1p": np.log1p,
+       "math.tan": np.tan,
        "math.sin": np.sin, "math.cos": np.cos, "math.erf": None,
-       "tpu.reciprocal": lambda x: 1 / x, "math.round": None,
+       "tpu.reciprocal": lambda x: 1 / x,
+       # Halfway cases away from zero, as C's roundf.
+       "math.round": lambda x: np.where(np.abs(x - np.trunc(x)) >= 0.5,
+                                        np.trunc(x) + np.copysign(1, x),
+                                        np.trunc(x)),
        "math.absi": np.abs}
 EUP_OPS = {"math.exp", "math.exp2", "math.log", "math.tanh", "math.sqrt",
            "math.rsqrt", "tpu.reciprocal", "arith.divf", "math.sin", "math.cos",
-           "math.erf", "math.powf"}
+           "math.erf", "math.powf", "math.log2", "math.log1p", "math.tan",
+           "math.atan2"}
 
 
-def wrap32(x):
-  x = int(x) & 0xffffffff
-  return x - (1 << 32) if x >= (1 << 31) else x
+# An index has 32 bits on the TPU.
+WIDTH = {"i1": 1, "i8": 8, "i16": 16, "i32": 32, "i64": 64, "index": 32}
+
+
+def wrap(v, dtype):
+  """The integer v as a scalar of a type: two's complement, i1 as a bool."""
+  w = WIDTH[dtype]
+  v = int(v) & ((1 << w) - 1)
+  if w == 1:
+    return bool(v)
+  return v - (1 << w) if v >> (w - 1) else v
+
+
+def unsigned(v, dtype):
+  """An integer (or integer array of at most 32 bits) read as unsigned."""
+  if isinstance(v, np.ndarray):
+    return v.astype(np.int64) & ((1 << WIDTH[dtype]) - 1)
+  return int(v) & ((1 << WIDTH[dtype]) - 1)
+
+
+def signed(v, dtype):
+  """An integer array as int64; the i1 value true is -1."""
+  v = np.asarray(v).astype(np.int64)
+  return -v if dtype == "i1" else v
+
+
+def div_trunc(a, b):
+  q = np.abs(a) // np.abs(b)
+  return np.where((a < 0) == (b < 0), q, -q)
 
 
 def isvec(v):
   return isinstance(v, (np.ndarray, Sym))
 
 
+# ---------------------------------------------------------------- tpu mode
+
+def flush(x):
+  """Denormals to zero, and one NaN: what float arithmetic takes and gives."""
+  x = np.asarray(x, np.float32)
+  x = np.where(np.abs(x) < np.float32(1.17549435e-38), np.copysign(np.float32(0), x), x)
+  return np.where(np.isnan(x), np.float32(np.nan), x).astype(np.float32)
+
+
+def off_by_one(r, *operands):
+  """r with its last bit changed for half of the operands."""
+  h = sum(np.asarray(o, np.float32).view(np.uint32).astype(np.uint64) for o in operands)
+  odd = ((h * 2654435761) >> 31) & 1
+  r = np.asarray(r, np.float32)
+  move = (odd == 1) & np.isfinite(r) & (r != np.rint(r)) & (np.abs(r) > 1e-37)
+  return (r.view(np.uint32) + move.astype(np.uint32)).view(np.float32)
+
+
+# Literals by what libtpu makes of them; other values get ids from FIRST_ID on.
+POS_ZERO, NEG_ZERO, ONE, NEG_INF, POS_INF, FIRST_ID = 1, 2, 3, 4, 5, 16
+
+
+def literal_id(x):
+  if np.abs(x) < np.float32(1.17549435e-38):
+    return NEG_ZERO if np.signbit(x) else POS_ZERO
+  return {1.0: ONE, -np.inf: NEG_INF, np.inf: POS_INF}.get(float(x))
+
+
+# Per op: (literals on the left, on the right) that leave the other operand.
+SIMPLE = {"arith.addf": ((POS_ZERO, NEG_ZERO), (POS_ZERO, NEG_ZERO)),
+          "arith.subf": ((), (POS_ZERO, NEG_ZERO)), "arith.mulf": ((ONE,), (ONE,)),
+          "arith.divf": ((), (ONE,)), "arith.maximumf": ((NEG_INF,), (NEG_INF,)),
+          "arith.minimumf": ((POS_INF,), (POS_INF,))}
+MOVES = {"vector.shape_cast", "vector.broadcast", "vector.extract_strided_slice",
+         "tpu.concatenate", "tpu.transpose", "vector.transpose", "tpu.dynamic_rotate"}
+
+
 # ---------------------------------------------------------------- interpreter
 
 class Sim:
-  def __init__(self, module, cost_mode=False, seed=0):
+  def __init__(self, module, cost_mode=False, seed=0, tpu=False):
     self.m = module
     self.cost_mode = cost_mode
+    self.tpu = tpu and not cost_mode
+    # tpu mode: per vector value, per element, a literal_id or a number that
+    # only copies of this element share.
+    self.ids = {}
+    self.next_id = FIRST_ID
+    self.buffers = []
     self.rng = np.random.default_rng(seed)
     self.cost = Cost()
     self.dmas = []          # in-flight: dict(src, tgt, sem, data, size)
+    self.scopes = []        # per open tpu.region, the buffers it allocated
     self.problems = []
     self.env = {}
     self.run_grid = module.grid
@@ -467,14 +571,66 @@ class Sim:
       raise SimError(f"DMA semaphore operand is not a single semaphore: {ref.shape}")
     return (ref.root, ref.offs)
 
+  # ---------- tpu mode
+  def fresh_ids(self, shape):
+    n = int(np.prod(shape))
+    self.next_id += n
+    return np.arange(self.next_id - n, self.next_id).reshape(shape)
+
+  def ids_of(self, name):
+    if name not in self.ids:
+      self.ids[name] = self.fresh_ids(np.shape(self.env[name]))
+    return self.ids[name]
+
+  def with_ids(self, ref):
+    """Tracks what is in a new buffer."""
+    if self.tpu and ref.space == "vmem":
+      ref.ids = self.fresh_ids(ref.shape)
+      self.buffers.append(ref)
+    return ref
+
+  def forget(self):
+    """The start or the end of a loop iteration or branch."""
+    if self.tpu:
+      for ref in self.buffers:
+        ref.ids[...] = self.fresh_ids(ref.shape)
+
+  def tpu_binary(self, op, a, b):
+    n = op.name
+    r = FBIN[n](flush(a), flush(b))
+    if n in EUP_OPS:
+      exact = np.asarray(r, np.float64) * np.asarray(b, np.float64) == np.asarray(a, np.float64)
+      r = np.where(exact, r, off_by_one(r, a, b)) if n == "arith.divf" else off_by_one(r, a, b)
+    r = flush(r)
+    if n not in SIMPLE or not isvec(a):
+      return r
+    ia, ib = self.ids_of(op.operands[0]), self.ids_of(op.operands[1])
+    ids = self.fresh_ids(np.shape(r))
+    left, right = SIMPLE[n]
+    keep_a, keep_b = np.isin(ib, right), np.isin(ia, left)
+    if n in ("arith.maximumf", "arith.minimumf"):
+      keep_a |= ia == ib
+    if n == "arith.subf":   # -0 - x is -x
+      r = np.where(ia == NEG_ZERO, -np.asarray(b), r)
+    r = np.where(keep_a, a, np.where(keep_b, b, r))
+    self.ids[op.results[0]] = np.where(keep_a, ia, np.where(keep_b, ib, ids))
+    return r
+
   # ---------- regions
   def run_region(self, region, args):
     env = self.env
     if not self.cost_mode:
       for name, v in zip(region.args, args):
         env[name] = v
+        self.ids.pop(name, None)
       for op in region.ops:
+        for r in op.results:
+          self.ids.pop(r, None)
         self.step(op)
+        if self.tpu and op.name in MOVES:
+          self.ids[op.results[0]] = self.moved(op, [
+              self.ids_of(o) if isvec(env[o]) else env[o] if k else self.fresh_ids(())
+              for k, o in enumerate(op.operands)])
       return
     by_idx, local_defs = self._region_liveness(region)
     try:
@@ -521,46 +677,72 @@ class Sim:
 
     if n == "arith.constant":
       return put(self.const(op))
+    if out is not None and out.kind == "scalar" and not any(isvec(v) for v in vals):
+      r = self.scalar(op, n, vals, out.dtype)
+      if r is not None:
+        return put(r)
     if n in ("arith.index_cast", "arith.index_castui"):
-      v = vals[0]
-      return put(v if isvec(v) else int(v))
-    if n in IBIN and not isvec(vals[0]):
-      a, b = (int(x) for x in vals)
-      r = IBIN[n](a, b)
-      return put(r if out.dtype == "index" else wrap32(r))
-    if n in ("arith.remsi", "arith.divsi", "arith.floordivsi", "arith.ceildivsi",
-             "arith.remui", "arith.divui") and not isvec(vals[0]):
-      a, b = int(vals[0]), int(vals[1])
-      if b == 0:
-        raise SimError(f"{n} by zero")
-      if n in ("arith.remsi", "arith.remui"):
-        r = int(math.fmod(a, b))
-      elif n in ("arith.divsi", "arith.divui"):
-        r = int(a / b)
-      elif n == "arith.floordivsi":
-        r = a // b
-      else:
-        r = -((-a) // b)
-      return put(r)
-    if n == "arith.cmpi" and not isvec(vals[0]):
-      p = int(re.search(r"predicate = (\d+)", op.line).group(1))
-      return put(bool(CMPI[p](int(vals[0]), int(vals[1]))))
-    if n == "arith.select" and not isvec(vals[1]) and not isvec(vals[0]):
-      return put(vals[1] if vals[0] else vals[2])
-    if n in ("arith.andi", "arith.ori", "arith.xori") and isinstance(vals[0], bool):
-      return put(bool(IBIN[n](vals[0], vals[1])))
+      return put(vals[0])
 
     if n == "scf.for":
       lb, ub, st = (int(v) for v in vals[:3])
       carried = vals[3:]
       body = op.regions[0]
       for i in range(lb, ub, st):
+        self.forget()
         try:
           self.run_region(body, [i] + list(carried))
           carried = []
         except Yield as y:
           carried = y.vals
+      self.forget()
       for r, v in zip(op.results, carried):
+        env[r] = v
+      return
+    if n == "scf.while":
+      carried = vals
+      while True:
+        self.forget()
+        try:
+          self.run_region(op.regions[0], list(carried))
+          raise SimError("scf.while without scf.condition")
+        except Condition as c:
+          carried = c.vals
+          if not c.go:
+            break
+        try:
+          self.run_region(op.regions[1], list(carried))
+          carried = []
+        except Yield as y:
+          carried = y.vals
+      self.forget()
+      for r, v in zip(op.results, carried):
+        env[r] = v
+      return
+    if n == "scf.condition":
+      raise Condition(bool(vals[0]), vals[1:])
+    if n in ("memref.alloca", "tpu.sem_alloc"):
+      self.n_alloca = getattr(self, "n_alloca", 0) + 1
+      arr = None if self.cost_mode else poison(out.shape, out.dtype, self.rng)
+      ref = Ref(f"alloca{self.n_alloca}", out.space, out.dtype, out.shape,
+                (0,) * len(out.shape), arr)
+      if self.scopes:
+        self.scopes[-1].add(ref.root)
+      return put(self.with_ids(ref) if arr is not None else ref)
+    if n in ("tpu.trace_start", "tpu.trace_stop"):
+      return
+    if n == "tpu.region":
+      self.scopes.append(set())
+      res = []
+      try:
+        self.run_region(op.regions[0], [])
+      except Yield as y:
+        res = y.vals
+      own = self.scopes.pop()
+      for d in self.dmas:   # its buffers and semaphores end here
+        if own & {d["src"].root, d["tgt"].root, d["sem"][0]}:
+          raise SimError(f"DMA still in flight at the end of a tpu.region: {d['line']}")
+      for r, v in zip(op.results, res):
         env[r] = v
       return
     if n == "scf.if":
@@ -568,16 +750,20 @@ class Sim:
       if isvec(c):
         raise Unsupported("scf.if on a vector")
       region = op.regions[0] if c else (op.regions[1] if len(op.regions) > 1 else None)
+      self.forget()
       res = []
       if region is not None and region.ops:
         try:
           self.run_region(region, [])
         except Yield as y:
           res = y.vals
+      self.forget()
       for r, v in zip(op.results, res):
         env[r] = v
       return
-    if n == "scf.yield":
+    if n in ("tpu.log", "tpu.trace_start", "tpu.trace_stop"):
+      return
+    if n in ("scf.yield", "tpu.yield"):
       raise Yield(vals)
     if n == "func.return":
       raise Return(vals)
@@ -589,16 +775,23 @@ class Sim:
       for d, (i, s, full) in enumerate(zip(idx, shape, ref.shape)):
         if i < 0 or i + s > full:
           raise SimError(f"memref_slice out of bounds: {idx} {shape} in {ref.shape}")
-      arr = None
-      if ref.arr is not None:
-        arr = ref.arr[tuple(slice(i, i + s) for i, s in zip(idx, shape))]
-      return put(ref.sub(idx, shape, arr))
+      sl = tuple(slice(i, i + s) for i, s in zip(idx, shape))
+      return put(ref.sub(idx, shape, None if ref.arr is None else ref.arr[sl],
+                         None if ref.ids is None else ref.ids[sl]))
+    if n == "tpu.memref_bitcast":
+      ref = vals[0]
+      if {ref.dtype, out.dtype} - {"f32", "i32"} or tuple(out.shape) != ref.shape:
+        raise Unsupported("memref_bitcast")
+      arr = None if ref.arr is None else ref.arr.view(NP[out.dtype])
+      return put(Ref(ref.root, ref.space, out.dtype, ref.shape, ref.offs, arr,
+                     ref.ext, ref.dims, ref.ids))
     if n in ("tpu.memref_squeeze", "tpu.memref_reshape"):
       ref = vals[0]
       shape = out.shape
       arr = ref.arr.reshape(shape) if ref.arr is not None else None
       if arr is not None and not np.shares_memory(arr, ref.arr):
         raise Unsupported("memref reshape that copies")
+      ids = None if ref.ids is None else ref.ids.reshape(shape)
       dims = ref.dims
       if n == "tpu.memref_squeeze":
         keep = [i for i, d in enumerate(ref.shape) if d != 1]
@@ -606,10 +799,10 @@ class Sim:
           keep = list(range(len(ref.shape) - len(shape), len(ref.shape)))
         dims = tuple(ref.dims[i] for i in keep)
       elif shape != ref.shape:
-        raise Unsupported("memref_reshape")
-      return put(Ref(ref.root, ref.space, ref.dtype, shape, ref.offs, arr, ref.ext, dims))
+        dims = (None,) * len(shape)
+      return put(Ref(ref.root, ref.space, ref.dtype, shape, ref.offs, arr, ref.ext, dims, ids))
 
-    if n == "vector.load":
+    if n in ("vector.load", "tpu.strided_load"):
       return put(self.load(op, vals))
     if n == "memref.load":
       ref, idx = vals[0], tuple(int(v) for v in vals[1:])
@@ -631,7 +824,7 @@ class Sim:
     if n == "tpu.iteration_bound":
       dim = int(re.search(r"dim = (\d+)", op.line).group(1))
       return put(int(self.run_grid[dim]))
-    if n in ("tpu.vector_store", "vector.store"):
+    if n in ("tpu.vector_store", "vector.store", "tpu.strided_store"):
       return self.store(op, vals)
     if n == "tpu.enqueue_dma":
       return self.enqueue(op, vals)
@@ -649,9 +842,9 @@ class Sim:
         self.count_vpu(out)
       if self.cost_mode and isvec(vals[0]):
         return put(Sym(out.shape, out.dtype))
+      a, b = (v if isvec(v) else np.float32(v) for v in vals)
       with np.errstate(all="ignore"):
-        r = FBIN[n](np.float32(vals[0]) if not isvec(vals[0]) else vals[0],
-                    np.float32(vals[1]) if not isvec(vals[1]) else vals[1])
+        r = self.tpu_binary(op, a, b) if self.tpu else FBIN[n](a, b)
       return put(self.fixv(r, out))
     if n in FUN:
       if FUN[n] is None:
@@ -663,26 +856,45 @@ class Sim:
       if self.cost_mode and isvec(vals[0]):
         return put(Sym(out.shape, out.dtype))
       with np.errstate(all="ignore"):
-        r = FUN[n](vals[0])
+        if self.tpu and n not in ("arith.negf", "math.absf", "math.absi"):
+          r = FUN[n](flush(vals[0]))
+          r = flush(off_by_one(r, vals[0]) if n in EUP_OPS else r)
+        else:
+          r = FUN[n](vals[0])
       return put(self.fixv(r, out))
-    if n in IBIN or n in ("arith.remsi", "arith.divsi"):
+    if n in IBIN or n in UBIN or n in ("arith.remsi", "arith.divsi"):
       self.count_vpu(out)
       if self.cost_mode:
         return put(Sym(out.shape, out.dtype))
-      a, b = (np.asarray(v).astype(np.int64) for v in vals)
-      if n == "arith.remsi":
-        r = np.fmod(a, b)
-      elif n == "arith.divsi":
-        r = np.trunc(a / b).astype(np.int64)
+      if n in UBIN:
+        a, b = (unsigned(np.asarray(v), out.dtype) for v in vals)
       else:
-        r = IBIN[n](a, b)
+        a, b = (np.asarray(v).astype(np.int64) for v in vals)
+      with np.errstate(all="ignore"):
+        if n == "arith.remsi":
+          r = a - div_trunc(a, b) * b
+        elif n == "arith.divsi":
+          r = div_trunc(a, b)
+        else:
+          r = (UBIN if n in UBIN else IBIN)[n](a, b)
       return put(self.fixv(r, out))
     if n == "arith.cmpi":
       self.count_vpu(op.ins[0])
       if self.cost_mode:
         return put(Sym(out.shape, "i1"))
       p = int(re.search(r"predicate = (\d+)", op.line).group(1))
-      return put(CMPI[p](np.asarray(vals[0]), np.asarray(vals[1])))
+      a, b = (np.asarray(v) for v in vals)
+      if p >= 6:
+        a, b = unsigned(a, op.ins[0].dtype), unsigned(b, op.ins[0].dtype)
+      return put(CMPI[p](a, b))
+    if n in ("math.ctpop", "math.ctlz"):
+      self.count_vpu(out)
+      if self.cost_mode:
+        return put(Sym(out.shape, out.dtype))
+      u, w = unsigned(np.asarray(vals[0]), out.dtype), WIDTH[out.dtype]
+      if n == "math.ctpop":
+        return put(self.fixv(sum((u >> k) & 1 for k in range(w)), out))
+      return put(self.fixv(sum((u >> k) == 0 for k in range(w)), out))
     if n == "arith.cmpf":
       self.count_vpu(op.ins[0])
       if self.cost_mode:
@@ -690,8 +902,13 @@ class Sim:
       p = int(re.search(r"predicate = (\d+)", op.line).group(1))
       if p not in CMPF:
         raise Unsupported(f"cmpf predicate {p}")
+      if self.tpu:
+        vals = [flush(v) for v in vals]
       with np.errstate(all="ignore"):
-        return put(CMPF[p](vals[0], vals[1]))
+        r = CMPF[p](vals[0], vals[1])
+        if p >= 8:  # the unordered ones; "one" is unordered on the TPU, too
+          r = r | np.isnan(vals[0]) | np.isnan(vals[1])
+        return put(r if isvec(vals[0]) else bool(r))
     if n == "arith.select":
       self.count_vpu(out)
       if self.cost_mode:
@@ -699,9 +916,11 @@ class Sim:
       return put(self.fixv(np.where(vals[0], vals[1], vals[2]), out))
     if n in ("arith.sitofp", "arith.uitofp"):
       self.count_vpu(out)
-      if self.cost_mode or not isvec(vals[0]):
-        return put(Sym(out.shape, out.dtype) if self.cost_mode else np.float32(vals[0]))
-      return put(self.fixv(np.asarray(vals[0]).astype(np.float64), out))
+      if self.cost_mode:
+        return put(Sym(out.shape, out.dtype))
+      v = (signed if n == "arith.sitofp" else unsigned)(np.asarray(vals[0]),
+                                                        op.ins[0].dtype)
+      return put(self.fixv(v.astype(np.float64), out))
     if n in ("arith.fptosi", "arith.fptoui"):
       self.count_vpu(op.ins[0])
       if self.cost_mode:
@@ -716,29 +935,36 @@ class Sim:
       self.count_vpu(out)
       if self.cost_mode:
         return put(Sym(out.shape, out.dtype))
-      v = np.asarray(vals[0]).astype(np.int64)
-      if n == "arith.extui":
-        v = v & ((1 << BITS[op.ins[0].dtype]) - 1)
-      return put(self.fixv(v, out))
+      v = (unsigned if n == "arith.extui" else signed)(np.asarray(vals[0]),
+                                                       op.ins[0].dtype)
+      return put(self.fixv(v & 1 if out.dtype == "i1" else v, out))
     if n in ("arith.truncf", "arith.extf"):
       self.count_vpu(out)
       if self.cost_mode:
         return put(Sym(out.shape, out.dtype))
       return put(self.fixv(np.asarray(vals[0], np.float32), out))
-    if n == "arith.bitcast":
-      raise Unsupported(n)
-    if n == "vector.shape_cast":
+    if n in ("arith.bitcast", "tpu.bitcast"):
+      if self.cost_mode and isvec(vals[0]):
+        return put(Sym(out.shape, out.dtype))
+      if "bf16" in (op.ins[0].dtype, out.dtype) or "f16" in (op.ins[0].dtype, out.dtype):
+        raise Unsupported(f"{n} of a 16-bit float")
+      r = np.asarray(vals[0], NP[op.ins[0].dtype]).view(NP[out.dtype])
+      return put(r.reshape(out.shape).copy() if out.kind == "vector" else self.fixv(r, out))
+    if n == "vector.extract" and out.kind == "scalar":
+      if self.cost_mode:
+        return put(np.float32(0) if out.dtype in ("f32", "bf16", "f16") else 0)
+      pos = re.search(r"static_position = array<i64: ([\d,\s]*)>", op.line)
+      if not pos:
+        raise Unsupported("vector.extract at a run-time position")
+      v = vals[0][tuple(int(x) for x in pos.group(1).split(","))]
+      return put(np.float32(v) if out.dtype in ("f32", "bf16") else v.item())
+    if n in MOVES:
+      if n not in ("vector.shape_cast", "tpu.concatenate", "vector.extract_strided_slice"):
+        self.count_vpu(out)
       if self.cost_mode:
         return put(Sym(out.shape, out.dtype))
-      return put(np.asarray(vals[0]).reshape(out.shape))
-    if n == "vector.broadcast":
-      self.count_vpu(out)
-      if self.cost_mode:
-        return put(Sym(out.shape, out.dtype))
-      v = vals[0]
-      if not isvec(v):
-        v = np.asarray(v, NP[out.dtype])
-      return put(np.broadcast_to(v, out.shape).copy())
+      v = vals if isvec(vals[0]) else [np.asarray(vals[0], NP[out.dtype])]
+      return put(self.moved(op, v))
     if n == "vector.multi_reduction":
       self.count_vpu(op.ins[0])
       if self.cost_mode:
@@ -761,32 +987,6 @@ class Sim:
                 "minsi": np.minimum, "mul": np.multiply}[kind]
         r = comb(r, acc)
       return put(self.fixv(r, out))
-    if n == "tpu.concatenate":
-      if self.cost_mode:
-        return put(Sym(out.shape, out.dtype))
-      m = re.search(r"dimension = (\d+)", op.line)
-      axis = int(m.group(1)) if m else 0
-      return put(np.concatenate([np.asarray(v) for v in vals], axis=axis).copy())
-    if n == "vector.extract_strided_slice":
-      if self.cost_mode:
-        return put(Sym(out.shape, out.dtype))
-      offs = [int(x) for x in re.search(r"offsets = \[([\d,\s]*)\]", op.line).group(1).split(",")]
-      sizes = [int(x) for x in re.search(r"sizes = \[([\d,\s]*)\]", op.line).group(1).split(",")]
-      sl = tuple(slice(o, o + s) for o, s in zip(offs, sizes))
-      return put(np.asarray(vals[0])[sl].copy())
-    if n in ("vector.transpose", "tpu.transpose"):
-      self.count_vpu(out)
-      if self.cost_mode:
-        return put(Sym(out.shape, out.dtype))
-      perm = [int(x) for x in re.search(r"permutation = (?:array<i64: )?\[?([\d,\s]*)", op.line).group(1).split(",") if x.strip()]
-      return put(np.transpose(vals[0], perm).copy())
-    if n == "tpu.dynamic_rotate":
-      self.count_vpu(out)
-      if self.cost_mode:
-        return put(Sym(out.shape, out.dtype))
-      m = re.search(r"dimension = (-?\d+)", op.line)
-      dim = int(m.group(1)) if m else 0
-      return put(np.roll(np.asarray(vals[0]), int(vals[1]), axis=dim).copy())
     if n == "tpu.iota":
       self.count_vpu(out)
       if self.cost_mode:
@@ -796,6 +996,75 @@ class Sim:
       idx = np.indices(out.shape)[dim]
       return put(idx.astype(NP[out.dtype]))
     raise Unsupported(f"op {n}")
+
+  @staticmethod
+  def moved(op, vals):
+    """The result of an op that only moves elements."""
+    n, x = op.name, vals[0]
+    ints = lambda pat: [int(x) for x in re.search(pat, op.line).group(1).split(",") if x.strip()]
+    if n == "vector.shape_cast":
+      return np.asarray(x).reshape(op.outs[0].shape)
+    if n == "vector.broadcast":
+      return np.broadcast_to(x, op.outs[0].shape).copy()
+    if n == "tpu.concatenate":
+      m = re.search(r"dimension = (\d+)", op.line)
+      return np.concatenate([np.asarray(v) for v in vals], axis=int(m.group(1)) if m else 0)
+    if n == "vector.extract_strided_slice":
+      offs, sizes = ints(r"offsets = \[([\d,\s]*)\]"), ints(r"sizes = \[([\d,\s]*)\]")
+      return np.asarray(x)[tuple(slice(o, o + s) for o, s in zip(offs, sizes))].copy()
+    if n == "tpu.dynamic_rotate":
+      m = re.search(r"dimension = (-?\d+)", op.line)
+      return np.roll(np.asarray(x), int(vals[1]), axis=int(m.group(1)) if m else 0)
+    return np.transpose(x, ints(r"permutation = (?:array<i64: )?\[?([\d,\s]*)")).copy()
+
+  def scalar(self, op, n, vals, dt):
+    """An integer, conversion or comparison op on scalars; None: another op."""
+    src = op.ins[0].dtype if op.ins else dt
+    if n == "arith.select":
+      return vals[1] if vals[0] else vals[2]
+    if n == "arith.cmpi":
+      p = int(re.search(r"predicate = (\d+)", op.line).group(1))
+      f = unsigned if p >= 6 else wrap
+      return bool(CMPI[p](f(vals[0], src), f(vals[1], src)))
+    if n in ("arith.sitofp", "arith.uitofp"):
+      v = unsigned(vals[0], src) if n == "arith.uitofp" else wrap(vals[0], src)
+      return self.fixv(np.float64(-1 if v is True and n == "arith.sitofp" else v),
+                       op.outs[0])
+    if dt not in WIDTH:
+      return None
+    if n in ("arith.index_cast", "arith.trunci", "arith.extsi"):
+      return wrap(-int(vals[0]) if src == "i1" and n == "arith.extsi" else vals[0], dt)
+    if n in ("arith.index_castui", "arith.extui"):
+      return wrap(unsigned(vals[0], src), dt)
+    if n in ("arith.fptosi", "arith.fptoui"):
+      if np.isnan(vals[0]):
+        raise SimError(f"{n} of NaN (a value read before it was written?)")
+      w = WIDTH[dt]
+      lo, hi = (0, (1 << w) - 1) if n == "arith.fptoui" else (-(1 << w - 1), (1 << w - 1) - 1)
+      v = float(vals[0])
+      return wrap(lo if v <= lo else hi if v >= hi else int(v), dt)
+    if n == "math.absi":
+      return wrap(abs(int(vals[0])), dt)
+    if n == "math.ctlz":
+      return WIDTH[dt] - unsigned(vals[0], dt).bit_length()
+    if n in ("arith.divsi", "arith.remsi", "arith.divui", "arith.remui",
+             "arith.floordivsi", "arith.ceildivsi"):
+      a, b = (unsigned(v, dt) if n.endswith("ui") else int(v) for v in vals)
+      if b == 0:
+        raise SimError(f"{n} by zero")
+      if n == "arith.floordivsi":
+        return wrap(a // b, dt)
+      if n == "arith.ceildivsi":
+        return wrap(-(-a // b), dt)
+      q = abs(a) // abs(b) * (1 if (a < 0) == (b < 0) else -1)
+      return wrap(q if n.startswith("arith.div") else a - q * b, dt)
+    if n in ("arith.shli", "arith.shrsi", "arith.shrui") and int(vals[1]) not in range(WIDTH[dt]):
+      raise SimError(f"{n} by {int(vals[1])}")
+    if n in IBIN:
+      return wrap(IBIN[n](int(vals[0]), int(vals[1])), dt)
+    if n in UBIN:
+      return wrap(UBIN[n](unsigned(vals[0], dt), unsigned(vals[1], dt)), dt)
+    return None
 
   def count_eup(self, ty):
     if self.cost_mode and ty is not None and ty.kind == "vector":
@@ -818,8 +1087,8 @@ class Sim:
     dense = v.startswith("dense<")
     if dense:
       v = v[len("dense<"):-1]
-      if v.startswith("["):
-        raise Unsupported("non-splat dense constant")
+      if v.startswith("[") and self.cost_mode:
+        return Sym(ty.shape, ty.dtype)
 
     def scalar(s, dt):
       if s in ("true", "false"):
@@ -835,10 +1104,17 @@ class Sim:
         return np.float32(float(s))
       return int(s)
 
+    if dense and v.startswith("["):
+      flat = [scalar(s.strip(), ty.dtype)
+              for s in v.replace("[", "").replace("]", "").split(",")]
+      return fix(np.array(flat, NP[ty.dtype]).reshape(ty.shape), ty.dtype)
     if ty.kind == "vector":
       if self.cost_mode:
         return Sym(ty.shape, ty.dtype)
-      return fix(np.full(ty.shape, scalar(v, ty.dtype)), ty.dtype)
+      x = scalar(v, ty.dtype)
+      if self.tpu and ty.dtype in ("f32", "bf16") and literal_id(x):
+        self.ids[op.results[0]] = np.full(ty.shape, literal_id(x))
+      return fix(np.full(ty.shape, x), ty.dtype)
     x = scalar(v, ty.dtype)
     return x
 
@@ -854,14 +1130,22 @@ class Sim:
     shape = ty.shape
     rank = len(ref.shape)
     lshape = shape if len(shape) == rank else (1,) * (rank - len(shape)) + tuple(shape)
-    self.check_bounds(ref, idx, lshape, "vector.load")
+    step = self.strides(op, len(lshape))
+    self.check_bounds(ref, idx, [(s - 1) * k + 1 for s, k in zip(lshape, step)], "vector.load")
     if ref.space != "vmem" and ref.space is not None:
       raise SimError(f"vector.load from {ref.space} memory ({ref.root})")
     if self.cost_mode:
       self.cost.vld += bytes_of(ty.dtype, shape)
       return Sym(shape, ty.dtype)
-    sl = tuple(slice(i, i + s) for i, s in zip(idx, lshape))
+    sl = tuple(slice(i, i + s * k, k) for i, s, k in zip(idx, lshape, step))
+    if ref.ids is not None:
+      self.ids[op.results[0]] = ref.ids[sl].reshape(shape).copy()
     return ref.arr[sl].reshape(shape).copy()
+
+  @staticmethod
+  def strides(op, rank):
+    m = re.search(r"strides = array<i32: ([\d,\s]*)>", op.line)
+    return [int(x) for x in m.group(1).split(",")] if m else [1] * rank
 
   def store(self, op, vals):
     v, ref = vals[0], vals[1]
@@ -871,11 +1155,10 @@ class Sim:
     vty = op.ins[0]
     shape = vty.shape
     lshape = shape if len(shape) == rank else (1,) * (rank - len(shape)) + tuple(shape)
-    self.check_bounds(ref, idx, lshape, "store")
+    step = self.strides(op, len(lshape))
+    self.check_bounds(ref, idx, [(s - 1) * k + 1 for s, k in zip(lshape, step)], "store")
     if ref.space != "vmem" and ref.space is not None:
       raise SimError(f"vector store to {ref.space} memory ({ref.root})")
-    if re.search(r'strides = array<i32: ', op.line):
-      raise Unsupported("strided store")
     add = "add = true" in op.line
     if self.cost_mode:
       self.cost.vst += bytes_of(ref.dtype, shape)
@@ -883,7 +1166,11 @@ class Sim:
         self.cost.vld += bytes_of(ref.dtype, shape)
         self.count_vpu(vty)
       return
-    sl = tuple(slice(i, i + s) for i, s in zip(idx, lshape))
+    sl = tuple(slice(i, i + s * k, k) for i, s, k in zip(idx, lshape, step))
+    if ref.ids is not None:
+      plain = mask is None and not add
+      ref.ids[sl] = (self.ids_of(op.operands[0]).reshape(lshape) if plain else
+                     self.fresh_ids(lshape))
     x = np.asarray(v).reshape(lshape)
     if add:
       x = ref.arr[sl] + x
@@ -925,6 +1212,8 @@ class Sim:
     if not self.cost_mode:
       data = src.arr.copy()
       tgt.arr[...] = poison(tgt.shape, tgt.dtype, self.rng)
+      if tgt.ids is not None:
+        tgt.ids[...] = self.fresh_ids(tgt.shape)
     self.dmas.append({"src": src, "tgt": tgt, "sem": self.sem_key(sem), "data": data,
                       "line": op.line[:100]})
 
@@ -943,6 +1232,8 @@ class Sim:
       if not np.array_equal(d["src"].arr, d["data"], equal_nan=True):
         raise SimError(f"DMA source {d['src'].root}{d['src'].offs} changed while the DMA was in flight")
       d["tgt"].arr[...] = d["data"].reshape(d["tgt"].shape)
+      if d["tgt"].ids is not None:
+        d["tgt"].ids[...] = self.fresh_ids(d["tgt"].shape)
 
   def matmul(self, op, vals):
     lhs, rhs, acc = vals[:3]
@@ -999,9 +1290,10 @@ class Sim:
     return self.fixv(r, ot)
 
   # ---------- the grid
-  def run(self, inputs, out_specs, grid=None):
+  def run(self, inputs, out_specs, grid=None, alias=None):
     """inputs: [prefetch...] + [regular inputs] (bf16 given as float32);
-    out_specs: (dtype, shape); grid: optional explicit extents for dynamic dims."""
+    out_specs: (dtype, shape); grid: optional explicit extents for dynamic dims;
+    alias: {output: regular input} pairs that share one HBM buffer."""
     m = self.m
     names, types = m.arg_names, m.arg_types
     ng = len(m.grid)
@@ -1046,7 +1338,10 @@ class Sim:
     outs = []
     for j, (dt, shape) in enumerate(out_specs):
       arr = None if self.cost_mode else poison(shape, dt, self.rng)
-      r = Ref(f"out{j}", "any", dt, tuple(shape), (0,) * len(shape), arr)
+      root = f"out{j}"
+      if alias and j in alias:
+        root, arr = f"in{alias[j]}", hbm[alias[j]].arr
+      r = Ref(root, "any", dt, tuple(shape), (0,) * len(shape), arr)
       hbm.append(r)
       outs.append(r)
     n_in = len(reg_inputs)
@@ -1057,7 +1352,8 @@ class Sim:
       arr = None
       if not self.cost_mode:
         arr = poison(ty.shape, ty.dtype, self.rng)
-      scratch.append(Ref(f"scratch{k}", ty.space, ty.dtype, ty.shape, (0,) * len(ty.shape), arr))
+      scratch.append(self.with_ids(
+          Ref(f"scratch{k}", ty.space, ty.dtype, ty.shape, (0,) * len(ty.shape), arr)))
       if ty.space == "vmem":
         vmem += bytes_of(ty.dtype, ty.shape)
     # Window buffers: double-buffered by the pipeline.
@@ -1086,10 +1382,12 @@ class Sim:
           if w["ref"] is not None and w["out"]:
             self.write_back(w)
           w["idx"] = bidx
-          w["ref"] = self.fetch(w)
+          self.buffers = [b for b in self.buffers if b is not w["ref"]]
+          w["ref"] = self.with_ids(self.fetch(w))
         args.append(w["ref"])
       args += scratch
-      self.env = {}
+      self.forget()
+      self.env, self.ids = {}, {}
       self.live_vregs = {}
       self.step_peak_vreg = 0
       try:
@@ -1159,9 +1457,10 @@ def load_module(path):
   return Module(to_generic(path))
 
 
-def simulate(path_or_module, inputs, out_specs, seed=0, grid=None):
+def simulate(path_or_module, inputs, out_specs, seed=0, grid=None, alias=None, tpu=False):
   mod = path_or_module if isinstance(path_or_module, Module) else load_module(path_or_module)
-  return Sim(mod, cost_mode=False, seed=seed).run(inputs, out_specs, grid=grid)
+  return Sim(mod, cost_mode=False, seed=seed, tpu=tpu).run(inputs, out_specs, grid=grid,
+                                                           alias=alias)
 
 
 def count(path_or_module, in_specs, out_specs, grid=None):

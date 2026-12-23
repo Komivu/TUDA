@@ -30,6 +30,9 @@ inline constexpr llvm::StringLiteral kCoreAttr = "tuda.core_type";
 inline constexpr llvm::StringLiteral kScratchAttr = "tuda.scratch_operands";
 inline constexpr llvm::StringLiteral kPrefetchAttr = "tuda.scalar_prefetch";
 inline constexpr llvm::StringLiteral kSynchronousAttr = "tuda.synchronous";
+// alias= was given: a result shares its buffer with an operand. Stays on the
+// Mosaic kernel for the optimizer; MosaicCanonicalizeAndVerifyPass drops it.
+inline constexpr llvm::StringLiteral kMayAliasAttr = "tuda.may_alias";
 // Marks the scf.execute_region that ExtractTpuKernelsPass builds for a block
 // holding tuda::intrin::scoped_alloc calls; ConvertCIRToMosaicPass turns it
 // into tpu.region (Pallas run_scoped).
@@ -68,6 +71,8 @@ struct KernelSpec {
   int64_t prefetch = 0;
   // Windowed operands (index_map order) with pipeline_mode = synchronous.
   llvm::SmallVector<int64_t> synchronous;
+  // alias=I:O was given.
+  bool mayAlias = false;
 };
 
 // The kernel annotation on a cir.func, or null.

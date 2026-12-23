@@ -1,0 +1,15 @@
+#ifndef TUDA_LIB_TRANSFORMS_LEGALIZE_H
+#define TUDA_LIB_TRANSFORMS_LEGALIZE_H
+
+#include "mlir/Dialect/Func/IR/FuncOps.h"
+
+namespace tuda {
+
+// Rewrites the operations that libtpu does not compile (Legalize.cpp). A
+// function without any is left as it is; otherwise *changed is set.
+mlir::LogicalResult legalizeForTpu(mlir::func::FuncOp f,
+                                   bool *changed = nullptr);
+
+} // namespace tuda
+
+#endif // TUDA_LIB_TRANSFORMS_LEGALIZE_H

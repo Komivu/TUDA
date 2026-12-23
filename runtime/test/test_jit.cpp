@@ -180,6 +180,12 @@ int main() {
   auto a4 = tuda::runtime::JitCompiler(opts).CompileToStableHlo(spec);
   Check(!a4.cache_hit && a4.cache_key != a3.cache_key, "backend changed");
   Check(CountLines(cc_log) == 3, "expected two recompiles");
+  auto optimized = spec;
+  optimized.compile_args = {"--kernel-opt", "2"};
+  auto a5 = j2.CompileToStableHlo(optimized);
+  Check(!a5.cache_hit && a5.cache_key != a4.cache_key, "compile_args must be part of the key");
+  Check(ReadFile(cc_log).find("\"--kernel-opt\", \"2\"") != std::string::npos,
+        "compile_args missing from the tuda-cc invocation");
 
   // 3. Execute through mock PJRT plugin.
 #ifdef TUDA_MOCK_PJRT_PLUGIN

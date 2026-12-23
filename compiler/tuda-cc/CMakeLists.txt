@@ -289,5 +289,31 @@ if(Python3_FOUND)
               --out ${CMAKE_CURRENT_BINARY_DIR}/fuzz_cpu --count 30 --seed 0 --cpu
               --tuda-cc $<TARGET_FILE:tuda-cc> --cxx ${CMAKE_CXX_COMPILER})
     set_tests_properties(tuda-cc.fuzz.cpu PROPERTIES TIMEOUT 600)
+    # Random kernels at --kernel-opt 0 and 2 must give the same bytes in
+    # compiler/tuda-evolve/mosaic_sim.py.
+    add_test(NAME tuda-cc.fuzz.optimizer
+      COMMAND ${CMAKE_COMMAND} -E env TUDA_TPU_OPT=$<TARGET_FILE:tpu-opt>
+              ${_tuda_np_python} ${PROJECT_SOURCE_DIR}/test/fuzz/opt_fuzz.py gen
+              --out ${CMAKE_CURRENT_BINARY_DIR}/fuzz_opt --count 60 --seed 0 --jobs 4
+              --tuda-cc $<TARGET_FILE:tuda-cc>)
+    set_tests_properties(tuda-cc.fuzz.optimizer PROPERTIES TIMEOUT 600)
+    # The C++ subset (test/frontend/cxx): every kernel built by tuda-cc and by
+    # the host Clang gives the same bytes in the simulator, and what is not
+    # supported is reported with the expected message. Then random kernels over
+    # integers of every width, arrays, structs and pointers.
+    set(_cxx ${PROJECT_SOURCE_DIR}/test/frontend/cxx)
+    foreach(opt 0 2)
+      add_test(NAME tuda-cc.cxx_subset.O${opt}
+        COMMAND ${_tuda_np_python} ${_cxx}/cxx_subset.py --split --jobs 8 --opt ${opt}
+                --tuda-cc $<TARGET_FILE:tuda-cc> --tpu-opt $<TARGET_FILE:tpu-opt>
+                --cxx ${TUDA_CLANGIR_CXX} --out ${CMAKE_CURRENT_BINARY_DIR}/cxx_subset_O${opt})
+      add_test(NAME tuda-cc.cxx_locals.O${opt}
+        COMMAND ${_tuda_np_python} ${_cxx}/cxx_subset.py --split --jobs 8 --opt ${opt}
+                --tuda-cc $<TARGET_FILE:tuda-cc> --tpu-opt $<TARGET_FILE:tpu-opt>
+                --cxx ${TUDA_CLANGIR_CXX} --out ${CMAKE_CURRENT_BINARY_DIR}/cxx_locals_O${opt}
+                --random ${opt}00:60)
+      set_tests_properties(tuda-cc.cxx_subset.O${opt} tuda-cc.cxx_locals.O${opt}
+        PROPERTIES PROCESSORS 8 TIMEOUT 900)
+    endforeach()
   endif()
 endif()

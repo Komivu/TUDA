@@ -222,7 +222,7 @@ inline TuneMatch LookupExact(const Json& db, const std::string& kernel, const st
     TuneMatch m;
     m.found = true;
     for (const auto& [name, val] : defs->obj) m.defines.emplace_back(name, val.text());
-    if (const Json* ms = e.get("ms")) m.ms = ms->text();
+    if (const Json* ms = e.get("ms")) m.ms = (e.get("estimated") ? "estimated " : "") + ms->text();
     return m;
   }
   return {};

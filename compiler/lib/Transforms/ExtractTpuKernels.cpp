@@ -31,6 +31,7 @@
 // through builtin.unrealized_conversion_cast, folded by pass 3/4.
 
 #include "Common.h"
+#include "LocalMemory.h"
 #include "clang/CIR/Dialect/Builder/CIRBaseBuilder.h"
 #include "tuda/compiler/Passes.h"
 
@@ -47,7 +48,9 @@
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/StringMap.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/Demangle/Demangle.h"
+#include "llvm/Support/Threading.h"
 
 #include <functional>
 
@@ -56,24 +59,31 @@ using namespace mlir;
 namespace tuda {
 namespace {
 
+bool isLoopOp(Operation *op);
+Operation *breakTarget(Operation *brk);
+
+std::string cxxName(cir::FuncOp f) {
+  return llvm::demangle(f.getSymName().str());
+}
+
 // Inline `call` (a direct call to a defined cir.func) at the call site.
 LogicalResult inlineCall(cir::CallOp call, cir::FuncOp callee) {
   Region &body = callee.getBody();
   if (!body.hasOneBlock())
     return call.emitError("cannot inline '")
-           << callee.getSymName()
+           << cxxName(callee)
            << "': helper functions must be straight-line at the top level "
               "(no goto / early return)";
   Block &entry = body.front();
   auto ret = dyn_cast<cir::ReturnOp>(entry.getTerminator());
   if (!ret)
-    return call.emitError("cannot inline '") << callee.getSymName() << "'";
+    return call.emitError("cannot inline '") << cxxName(callee) << "'";
   WalkResult nestedRet = callee.walk([&](cir::ReturnOp r) {
     return r == ret ? WalkResult::advance() : WalkResult::interrupt();
   });
   if (nestedRet.wasInterrupted())
     return call.emitError("cannot inline '")
-           << callee.getSymName()
+           << cxxName(callee)
            << "': early return inside a branch or loop is not supported";
   auto args = call.getArgOperands();
   if (args.size() != entry.getNumArguments())
@@ -90,22 +100,36 @@ LogicalResult inlineCall(cir::CallOp call, cir::FuncOp callee) {
   return success();
 }
 
+// What to use instead of a library function that a kernel cannot call.
+StringRef libraryHint(StringRef name) {
+  return llvm::StringSwitch<StringRef>(name)
+      .Cases({"printf", "puts", "putchar", "fprintf"},
+             "; print with TUDA_DEBUG_PRINT")
+      .Cases({"malloc", "calloc", "free", "_Znwm", "_Znam", "_ZdlPv", "_ZdlPvm",
+              "_ZdaPv"},
+             "; a kernel has no heap: use a local, tuda::run_scoped or a "
+             "scratch= operand")
+      .Default("");
+}
+
 LogicalResult inlineHelpers(cir::FuncOp kernel) {
   for (int iter = 0;; ++iter) {
     SmallVector<std::pair<cir::CallOp, cir::FuncOp>> work;
+    cir::CallOp indirect;
     WalkResult wr = kernel.walk([&](cir::CallOp call) {
       cir::FuncOp callee = lookupCallee(call);
       if (!callee) {
-        call.emitError("indirect calls are not supported in TPU kernels");
-        return WalkResult::interrupt();
+        indirect = call;
+        return WalkResult::advance();
       }
       if (getIntrinsic(callee))
         return WalkResult::advance();
       if (callee.getBody().empty()) {
         call.emitError("call to '")
-            << callee.getSymName()
+            << cxxName(callee)
             << "', which is neither defined in this translation unit nor a "
-               "tuda::intrin intrinsic";
+               "tuda::intrin intrinsic"
+            << libraryHint(callee.getSymName());
         return WalkResult::interrupt();
       }
       work.push_back({call, callee});
@@ -113,14 +137,191 @@ LogicalResult inlineHelpers(cir::FuncOp kernel) {
     });
     if (wr.wasInterrupted())
       return failure();
-    if (work.empty())
-      return success();
+    if (work.empty()) {
+      if (!indirect)
+        return success();
+      // The target is usually a function pointer that was passed to a helper.
+      if (resolveIndirectCalls(kernel))
+        continue;
+      return indirect.emitError(
+          "indirect calls are not supported in TPU kernels: the called "
+          "function must be known at compile time (pass a lambda or a "
+          "function object to a template instead)");
+    }
     if (iter > 64)
       return kernel.emitError("inlining depth exceeded (recursive helper?)");
     for (auto [call, callee] : work)
       if (failed(inlineCall(call, callee)))
         return failure();
   }
+}
+
+// Every defined function that f calls or takes the address of, also in the
+// initializer of a table it uses.
+void forEachCallee(cir::FuncOp f, llvm::function_ref<void(cir::FuncOp)> fn) {
+  llvm::DenseSet<Attribute> seen;
+  std::function<void(Attribute)> visit = [&](Attribute attrs) {
+    attrs.walk([&](FlatSymbolRefAttr ref) {
+      if (!seen.insert(ref).second)
+        return;
+      Operation *target = SymbolTable::lookupNearestSymbolFrom(f, ref);
+      if (auto g = dyn_cast_or_null<cir::GlobalOp>(target)) {
+        if (std::optional<Attribute> init = g.getInitialValue(); init && *init)
+          visit(*init);
+        return;
+      }
+      auto callee = dyn_cast_or_null<cir::FuncOp>(target);
+      if (callee && !callee.getBody().empty() && !getIntrinsic(callee))
+        fn(callee);
+    });
+  };
+  f.walk([&](Operation *op) {
+    if (isa<cir::CallOp, cir::GetGlobalOp, cir::ConstantOp>(op))
+      visit(op->getAttrDictionary());
+  });
+}
+
+// A TPU kernel has no call stack: every helper is inlined.
+LogicalResult rejectRecursion(cir::FuncOp root) {
+  llvm::DenseMap<Operation *, int> state; // 1: on the stack, 2: done
+  std::function<LogicalResult(cir::FuncOp)> visit =
+      [&](cir::FuncOp f) -> LogicalResult {
+    state[f] = 1;
+    LogicalResult r = success();
+    f.walk([&](cir::CallOp call) {
+      cir::FuncOp callee = lookupCallee(call);
+      if (failed(r) || !callee || callee.getBody().empty() ||
+          getIntrinsic(callee))
+        return;
+      int s = state.lookup(callee);
+      if (s == 1)
+        r = call.emitError("recursive call of '")
+            << cxxName(callee)
+            << "': a TPU kernel has no call stack; write a loop, or make the "
+               "depth a template parameter";
+      else if (s == 0)
+        r = visit(callee);
+    });
+    state[f] = 2;
+    return r;
+  };
+  return visit(root);
+}
+
+// cir.try -> its body: nothing a kernel calls can throw (a throw expression
+// is a call that inlineHelpers rejects), so no handler ever runs. Clang wraps
+// every noexcept function in one. Code that cannot be reached (after a
+// return, after an assert or a library check fails) goes away, and a function
+// that ends in such a trap ends in a return instead.
+LogicalResult normalizeExits(cir::FuncOp f) {
+  if (f.getBody().empty())
+    return success();
+  cir::CIRBaseBuilderTy b(*f.getContext());
+  SmallVector<cir::TryOp> tries;
+  f.walk([&](cir::TryOp t) { tries.push_back(t); });
+  for (cir::TryOp t : tries) {
+    Region &body = t.getTryRegion();
+    for (Block &blk : llvm::make_early_inc_range(llvm::drop_begin(body)))
+      if (blk.hasNoPredecessors() && !isa<cir::LabelOp>(blk.front())) {
+        blk.dropAllUses();
+        blk.erase();
+      }
+    b.setInsertionPoint(t);
+    auto scope = cir::ScopeOp::create(
+        b, t.getLoc(), [](OpBuilder &ob, Location l) {
+          cir::YieldOp::create(ob, l);
+        });
+    scope.getScopeRegion().takeBody(body);
+    t.erase();
+  }
+
+  // A jump out of ({ ... }) would skip the value it yields.
+  WalkResult jumps = f.walk([&](cir::ScopeOp s) {
+    if (!s->getNumResults())
+      return WalkResult::advance();
+    return s.walk([&](Operation *op) {
+      Operation *target = nullptr;
+      if (isa<cir::BreakOp>(op))
+        target = breakTarget(op);
+      else if (isa<cir::ContinueOp>(op))
+        for (target = op->getParentOp(); target && !isLoopOp(target);)
+          target = target->getParentOp();
+      else if (!isa<cir::ReturnOp, cir::GotoOp>(op))
+        return WalkResult::advance();
+      if (target && s->isProperAncestor(target))
+        return WalkResult::advance();
+      op->emitError("a jump out of a statement expression is not supported "
+                    "in TPU kernels; use a lambda");
+      return WalkResult::interrupt();
+    });
+  });
+  if (jumps.wasInterrupted())
+    return failure();
+
+  SmallVector<Operation *> stops;
+  f.walk([&](Operation *op) {
+    if (isa<cir::TrapOp, cir::UnreachableOp>(op))
+      stops.push_back(op);
+  });
+  Region &body = f.getBody();
+  for (Operation *stop : stops) {
+    // The call that does not return: abort, a failed assert, the throw of a
+    // library check such as std::array::at.
+    if (auto call = dyn_cast_or_null<cir::CallOp>(stop->getPrevNode()))
+      if (cir::FuncOp callee = lookupCallee(call);
+          isa<cir::UnreachableOp>(stop) && callee && callee.getBody().empty() &&
+          !getIntrinsic(callee) && call->use_empty()) {
+        if (callee.getSymName() == "__assert_fail" ||
+            callee.getSymName() == "abort")
+          call.emitWarning("a TPU kernel cannot stop the program: this check "
+                           "has no effect");
+        call.erase();
+      }
+    b.setInsertionPoint(stop);
+    Location loc = stop->getLoc();
+    Region *r = stop->getParentRegion();
+    if (r != &body) {
+      SmallVector<Value> none;
+      for (Type t : r->getParentOp()->getResultTypes())
+        none.push_back(
+            cir::ConstantOp::create(b, loc, cir::UndefAttr::get(t)));
+      cir::YieldOp::create(b, loc, none);
+      stop->erase();
+      continue;
+    }
+    if (stop->getBlock() != &body.back()) {
+      cir::BrOp::create(b, loc, stop->getBlock()->getNextNode());
+      stop->erase();
+      continue;
+    }
+    // The end of the function. Often the last statement is a block that
+    // returns (an if constexpr, the body of a noexcept accessor).
+    auto last = dyn_cast_or_null<cir::ScopeOp>(stop->getPrevNode());
+    if (last && !last->getNumResults() && last.getScopeRegion().hasOneBlock() &&
+        isa<cir::ReturnOp>(last.getScopeRegion().front().getTerminator())) {
+      stop->getBlock()->getOperations().splice(
+          Block::iterator(stop), last.getScopeRegion().front().getOperations());
+      last.erase();
+      stop->erase();
+      continue;
+    }
+    Type result = f.getFunctionType().getReturnType();
+    if (isa<cir::VoidType>(result)) {
+      cir::ReturnOp::create(b, loc);
+    } else {
+      Value slot;
+      f.walk([&](cir::AllocaOp a) {
+        if (a.getReturnSlot() && a.getAllocaType() == result)
+          slot = a.getAddr();
+      });
+      if (!slot)
+        return stop->emitError("the function must end with a return");
+      cir::ReturnOp::create(
+          b, loc, Value(cir::LoadOp::create(b, loc, slot)));
+    }
+    stop->erase();
+  }
+  return success();
 }
 
 // clang's temporaries (agg.tmp / ref.tmp: e.g. the by-value copy of a Window
@@ -239,19 +440,37 @@ LogicalResult convertRunScopedScope(cir::ScopeOp s) {
 }
 
 LogicalResult inlineScopes(cir::FuncOp func) {
-  SmallVector<cir::ScopeOp> scopes;
-  func.walk([&](cir::ScopeOp s) { scopes.push_back(s); }); // inner first
-  for (cir::ScopeOp s : scopes) {
-    if (s->getNumResults())
-      return s.emitError("statement expressions are not supported");
+  SmallVector<Operation *> scopes;
+  func.walk([&](Operation *op) { // inner first
+    if (isa<cir::ScopeOp, cir::CleanupScopeOp>(op))
+      scopes.push_back(op);
+  });
+  for (Operation *op : scopes) {
+    if (auto c = dyn_cast<cir::CleanupScopeOp>(op)) {
+      // A block with destructors: its statements, then the destructors. A
+      // jump out of the block is a flag by now, tested after them.
+      if (failed(spliceRegionBody(c.getBodyRegion(), c, c)) ||
+          (c.getCleanupKind() != cir::CleanupKind::EH &&
+           failed(spliceRegionBody(c.getCleanupRegion(), c, c))))
+        return failure();
+      c.erase();
+      continue;
+    }
+    auto s = cast<cir::ScopeOp>(op);
     Region &r = s.getScopeRegion();
-    if (!r.empty() && llvm::any_of(r.front(), isScopedAlloc)) {
+    if (!r.empty() && !s->getNumResults() &&
+        llvm::any_of(r.front(), isScopedAlloc)) {
       if (failed(convertRunScopedScope(s)))
         return failure();
       continue;
     }
-    if (failed(spliceRegionBody(r, s, s)))
+    SmallVector<Value> yielded; // a statement expression's value
+    if (failed(spliceRegionBody(r, s, s, &yielded)))
       return failure();
+    if (yielded.size() != s->getNumResults())
+      return s.emitError("a jump out of a statement expression is not "
+                         "supported in TPU kernels; use a lambda");
+    s->replaceAllUsesWith(yielded);
     s.erase();
   }
   return success();
@@ -754,6 +973,28 @@ void guardRange(Block *blk, Block::iterator first, Block::iterator last,
                 ArrayRef<Value> flags, Location loc) {
   if (first == last || flags.empty())
     return;
+  // An inlined helper has its locals in the middle of the calling expression.
+  // They go in front when a value would be used in another guard than its own.
+  llvm::DenseMap<Operation *, unsigned> runOf;
+  unsigned run = 0;
+  for (Operation &op : llvm::make_range(first, last))
+    runOf[&op] = keepUnguarded(op) ? run++ : run;
+  bool crosses = llvm::any_of(llvm::make_range(first, last), [&](Operation &op) {
+    return !keepUnguarded(op) &&
+           llvm::any_of(op.getUsers(), [&](Operation *user) {
+             auto at = runOf.find(blk->findAncestorOpInBlock(*user));
+             return at != runOf.end() && at->second != runOf[&op];
+           });
+  });
+  if (crosses)
+    for (Operation &op :
+         llvm::make_early_inc_range(llvm::make_range(first, last)))
+      if (auto a = dyn_cast<cir::AllocaOp>(op); a && !a.isDynamic()) {
+        if (Block::iterator(op) == first)
+          ++first;
+        else
+          op.moveBefore(blk, first);
+      }
   cir::CIRBaseBuilderTy b(*blk->getParentOp()->getContext());
   Block::iterator it = first;
   while (it != last) {
@@ -1665,7 +1906,8 @@ LogicalResult convertTernary(cir::TernaryOp op) {
   return success();
 }
 
-LogicalResult structureControlFlow(cir::FuncOp func) {
+// break / continue -> flags, blocks inlined into their parent.
+LogicalResult flattenBlocks(cir::FuncOp func, LoopFlags &breakFlags) {
   WalkResult wr = func.walk([&](Operation *op) {
     if (isa<cir::SwitchOp, cir::GotoOp, cir::TryOp>(op)) {
       op->emitError("'") << op->getName()
@@ -1677,9 +1919,14 @@ LogicalResult structureControlFlow(cir::FuncOp func) {
   });
   if (wr.wasInterrupted())
     return failure();
-  LoopFlags breakFlags;
-  if (failed(eliminateJumps(func, breakFlags)) || failed(inlineScopes(func)))
+  if (failed(eliminateJumps(func, breakFlags)))
     return failure();
+  return inlineScopes(func);
+}
+
+// The remaining cir loops and branches -> scf.
+LogicalResult convertControlFlow(cir::FuncOp func,
+                                 const LoopFlags &breakFlags) {
   SmallVector<Operation *> ops;
   func.walk<WalkOrder::PreOrder>([&](Operation *op) {
     if (isa<cir::ForOp, cir::WhileOp, cir::DoWhileOp, cir::IfOp,
@@ -2112,6 +2359,90 @@ LogicalResult scalarizeIndexVectors(cir::FuncOp f) {
   return success();
 }
 
+//===----------------------------------------------------------------------===//
+// Locals -> SSA values
+//===----------------------------------------------------------------------===//
+
+// Whether every local is gone and no buffer reference depends on the path
+// (libtpu cannot select between memrefs).
+bool allPromoted(cir::FuncOp func) {
+  WalkResult wr = func.walk([&](Operation *op) {
+    if (isa<cir::GetGlobalOp>(op))
+      return WalkResult::interrupt();
+    bool isScf = isa<scf::SCFDialect>(op->getDialect());
+    auto bad = [&](Type t) {
+      if (isa<cir::PointerType, cir::ArrayType>(t))
+        return true;
+      if (!isa<cir::RecordType>(t))
+        return false;
+      return !(decodeBlockRef(t) && !isScf && !isa<cir::SelectOp>(op)) &&
+             !decodePackedTile(t);
+    };
+    if (llvm::any_of(op->getResultTypes(), bad))
+      return WalkResult::interrupt();
+    if (isScf)
+      for (Region &r : op->getRegions())
+        for (Block &blk : r)
+          if (llvm::any_of(blk.getArgumentTypes(), bad))
+            return WalkResult::interrupt();
+    return WalkResult::advance();
+  });
+  return !wr.wasInterrupted();
+}
+
+// The locals of most kernels are scalars, Tiles and refs that mem2reg
+// promotes (plus closures whose captures are stored once). Tries that on a
+// copy, quietly: when anything is left, `func` is unchanged.
+bool promoteDirectly(cir::FuncOp func, bool isKernel) {
+  bool hasGlobals = func.walk([](cir::GetGlobalOp) {
+                          return WalkResult::interrupt();
+                        }).wasInterrupted();
+  if (hasGlobals)
+    return false;
+  uint64_t thread = llvm::get_threadid();
+  ScopedDiagnosticHandler quiet(func.getContext(), [&](Diagnostic &) {
+    return success(llvm::get_threadid() == thread);
+  });
+  OpBuilder b(func);
+  auto trial = cast<cir::FuncOp>(b.clone(*func));
+  sinkTemporaries(trial);
+  promoteAllocas(trial);
+  // A RemoteDma inside run_scoped may copy refs captured by the lambda.
+  // Promoting those refs exposes the descriptor's own field stores. Each
+  // successful forwarding round removes at least one record alloca.
+  while (isKernel && forwardClosureFields(trial))
+    promoteAllocas(trial);
+  LoopFlags breakFlags;
+  bool ok = succeeded(flattenBlocks(trial, breakFlags)) &&
+            succeeded(convertControlFlow(trial, breakFlags));
+  if (ok) {
+    promoteAllocas(trial);
+    pruneDeadCarriedValues(trial);
+    ok = (!isKernel || succeeded(checkRunScoped(trial))) && allPromoted(trial);
+  }
+  if (ok)
+    func.getBody().takeBody(trial.getBody());
+  trial.erase();
+  return ok;
+}
+
+// The general way: structs, arrays, pointers and constant tables too
+// (LocalMemory.cpp). Blocks are flattened first, since mem2reg does not
+// promote a slot that a cir.scope stores to.
+LogicalResult promoteLocals(cir::FuncOp func, bool isKernel) {
+  LoopFlags breakFlags;
+  if (failed(flattenBlocks(func, breakFlags)))
+    return failure();
+  sinkTemporaries(func);
+  simplifyLocals(func);
+  sinkTemporaries(func);
+  if (failed(convertControlFlow(func, breakFlags)) ||
+      failed(lowerLocals(func)))
+    return failure();
+  pruneDeadCarriedValues(func);
+  return isKernel ? checkRunScoped(func) : success();
+}
+
 struct ExtractTpuKernelsPass
     : PassWrapper<ExtractTpuKernelsPass, OperationPass<ModuleOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(ExtractTpuKernelsPass)
@@ -2198,6 +2529,10 @@ struct ExtractTpuKernelsPass
     SmallVector<cir::FuncOp> roots{k};
     llvm::append_range(roots, mapFns);
 
+    for (cir::FuncOp f : roots)
+      if (failed(rejectRecursion(f)))
+        return signalPassFailure();
+
     // switch / goto / early return, in the kernel, the index-map functions
     // and every helper they call (before inlining: a helper must end in its
     // single return).
@@ -2208,32 +2543,21 @@ struct ExtractTpuKernelsPass
         seen.insert(f);
       while (!todo.empty()) {
         cir::FuncOp f = todo.pop_back_val();
-        if (failed(lowerSwitches(f)) || failed(eliminateGotosAndReturns(f)))
+        if (failed(normalizeExits(f)) || failed(lowerSwitches(f)) ||
+            failed(eliminateGotosAndReturns(f)))
           return signalPassFailure();
-        f.walk([&](cir::CallOp call) {
-          cir::FuncOp callee = lookupCallee(call);
-          if (callee && !callee.getBody().empty() && !getIntrinsic(callee) &&
-              seen.insert(callee).second)
+        forEachCallee(f, [&](cir::FuncOp callee) {
+          if (seen.insert(callee).second)
             todo.push_back(callee);
         });
       }
     }
-    for (cir::FuncOp f : roots) {
+    for (cir::FuncOp f : roots)
       if (failed(inlineHelpers(f)))
         return signalPassFailure();
-      WalkResult wr = f.walk([&](Operation *op) {
-        if (isa<cir::GetGlobalOp>(op)) {
-          op->emitError("globals are not supported in TPU kernels");
-          return WalkResult::interrupt();
-        }
-        return WalkResult::advance();
-      });
-      if (wr.wasInterrupted())
-        return signalPassFailure();
-    }
 
     // Keep only the kernel, its index-map functions and the intrinsic
-    // declarations they call.
+    // declarations they call; the globals until the locals are gone.
     llvm::DenseSet<Operation *> keep;
     for (cir::FuncOp f : roots) {
       keep.insert(f);
@@ -2244,43 +2568,21 @@ struct ExtractTpuKernelsPass
     }
     for (Operation &op :
          llvm::make_early_inc_range(module.getBody()->getOperations()))
-      if (!keep.contains(&op))
+      if (!keep.contains(&op) && !isa<cir::GlobalOp>(op))
         op.erase();
 
     for (cir::FuncOp f : mapFns)
       if (failed(scalarizeIndexVectors(f)))
         return signalPassFailure();
     for (cir::FuncOp f : roots) {
-      sinkTemporaries(f);
-      promoteAllocas(f);
-      // A RemoteDma inside run_scoped may copy refs captured by the lambda.
-      // Promoting those refs exposes the descriptor's own field stores. Each
-      // successful forwarding round removes at least one record alloca.
-      while (f == k && forwardClosureFields(k))
-        promoteAllocas(k);
-      if (failed(structureControlFlow(f)))
-        return signalPassFailure();
-      promoteAllocas(f);
-      pruneDeadCarriedValues(f);
-    }
-    if (failed(checkRunScoped(k)))
-      return signalPassFailure();
-
-    for (cir::FuncOp f : roots) {
-      WalkResult wr = f.walk([&](Operation *op) {
-        if (auto a = dyn_cast<cir::AllocaOp>(op)) {
-          a.emitError("could not promote local '")
-              << a.getName()
-              << "' to an SSA value (its address escapes, e.g. a pointer or "
-                 "reference to it is passed around); TPU kernels need "
-                 "register-promotable locals";
-          return WalkResult::interrupt();
-        }
-        return WalkResult::advance();
-      });
-      if (wr.wasInterrupted())
+      bool isKernel = f == k;
+      if (!promoteDirectly(f, isKernel) && failed(promoteLocals(f, isKernel)))
         return signalPassFailure();
     }
+    for (Operation &op :
+         llvm::make_early_inc_range(module.getBody()->getOperations()))
+      if (isa<cir::GlobalOp>(op))
+        op.erase();
     for (cir::FuncOp f : mapFns) {
       for (NamedAttribute a : llvm::to_vector(f->getDiscardableAttrs()))
         f->removeDiscardableAttr(a.getName());

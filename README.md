@@ -44,6 +44,7 @@ TUDA_PJRT_PLUGIN=/path/to/libtpu.so ./hello_tpu
 C++17 kernel
   ──clang++ -fclangir -emit-cir──▶ ClangIR (CIR)
   ──tpu-opt --tuda-to-mosaic─────▶ Mosaic TPU MLIR (verified by OpenXLA tpu dialect)
+                                   (tuda-cc --kernel-opt N rewrites it here)
   ──--emit-mosaic-bytecode───────▶ mosaic-serde MLIR bytecode (tpu_custom_call body)
   ──tuda-pack────────────────────▶ StableHLO module (stablehlo.custom_call @tpu_custom_call)
   ──tuda_pjrt (PJRT C API)───────▶ dlopen(libtpu.so) → compile / cache / execute on TPU
@@ -52,14 +53,14 @@ C++17 kernel
 | Layer | Directory | Role |
 | --- | --- | --- |
 | Frontend & Ops | `include/tuda/` | `VmemRef` / `SmemRef` / `Tile`, `TUDA_GLOBAL` / `TUDA_KERNEL`, fluent `Ref`/`Window`/`DmaSemArray`, `<tuda/ops/ops.h>` (`silu`, `swiglu`, `rms_norm`, `layer_norm`, `adaln_modulate`, `flash_attn_step_scratch`, `int8_qk_scores`, `rope_*`), `tuda::intrin`. |
-| Compiler | `compiler/` | `lib/Transforms/` (ClangIR → SCF → Mosaic), `tpu-opt`, relocatable `tuda-cc` driver (`--link`, `--host`, `--tune-db v5e\|v6e`, `--i1-as-i32`). |
+| Compiler | `compiler/` | `lib/Transforms/` (ClangIR → SCF → Mosaic), `tpu-opt`, the device-code optimizer (`Opt*.cpp`), relocatable `tuda-cc` driver (`--link`, `--host`, `--kernel-opt N`, `--tune-db v5e\|v6e`, `--i1-as-i32`). |
 | Mosaic Dialect | `third_party/mosaic/` | Real OpenXLA `xla/mosaic` dialect built via CMake (provides verification & `mosaic-serde`). |
 | Runtime | `runtime/` | Zero-LLVM C++17 `libtuda_runtime.a`: `tuda_pack`, `tuda_pjrt`, `tuda_graph`, `tuda_plan`, `safetensors`, `JitCompiler`, `BucketedProgram`. |
 | Inference Engine | `engine/` | Standalone `tuda-engine` (`zimage`, `dit-block`, `wan`, `h3`, `attn`), `--bundle` AOT or `--jit` execution, dense / INT8 / varlen / routed / NABLA / dual-cross FlashAttention, W8A8 ConvRot GEMM, fused DiT ops. |
 | PyTorch interop | `interop/torchtpu/` | `tuda_torch.py`: compiled kernels as PyTorch operators through TorchTPU. |
 | Tuning & Evolution | `compiler/tuda-tune/`, `compiler/tuda-evolve/` | `TUDA_TUNABLE` sweep & tournament runner (`tuda_tune.py`, `auto_tune.py`), CPU Mosaic simulator + cost-model evolution loop (`tuda_evolve.py`), checked-in DBs in `tune/`. |
 
-Stage contracts: [docs/conventions.md](docs/conventions.md) · ClangIR notes: [docs/cir-findings.md](docs/cir-findings.md) · Dynamic shapes: [docs/dynamic_shapes.md](docs/dynamic_shapes.md) · Execution plans: [docs/tuda-plan.md](docs/tuda-plan.md).
+Stage contracts: [docs/conventions.md](docs/conventions.md) · Optimizer: [docs/optimizer.md](docs/optimizer.md) · ClangIR notes: [docs/cir-findings.md](docs/cir-findings.md) · Dynamic shapes: [docs/dynamic_shapes.md](docs/dynamic_shapes.md) · Execution plans: [docs/tuda-plan.md](docs/tuda-plan.md).
 
 ## Pipelines and remote copies
 
@@ -210,6 +211,8 @@ build/compiler/tuda-cc/tuda-cc examples/vector_add/vector_add_kernel.cpp \
 
 Repeat `-k NAME` to compile multiple kernels in one invocation; pass `--emit cir|mosaic|bytecode` to stop early.
 
+**Optimized device code (`--kernel-opt 2`)** — rewrites structure that libtpu takes as given: row loops, invariant code, tiles carried through loops, blocking copies. Every output bit stays the same; `--fast-math` also allows rewrites that change rounding. On a v5e, five kernels written in a plain first version for this test ran 1.3 to 4.8 times faster, level with hand-tuned versions. Kernels that are already tuned, such as the engine's, gain next to nothing. Level 0 is the default. See [docs/optimizer.md](docs/optimizer.md).
+
 **Multi-kernel StableHLO graphs (`tuda::runtime::Graph`)** — fuse sequences of TUDA kernels into one PJRT executable with intermediate tensors kept in HBM, buffer donation (`alias=0:0` / `g.Output(v, reuse)` -> `tf.aliasing_output`), and disk executable caching (`Client::CompileCached`):
 
 ```cpp
@@ -272,7 +275,7 @@ TUDA_TUNE_SET(FA_NQ, FA_S / FA_BQ);
 TUDA_TUNE_SET(FA_NK, FA_S / FA_BK);
 ```
 
-- **`compiler/tuda-tune/tuda_tune.py`** splits search into `build` (CPU compilation), `run` (crash-resumable TPU timing with `--sync`, `--workload` dynamic-shape weights, and alternating `--finals` tournament rounds), and `pick` (writes `tune/tpu_v5e.json` / `tune/tpu_v6e.json`). `auto_tune.py` drives entire model specs in `compiler/tuda-tune/specs/`.
+- **`compiler/tuda-tune/tuda_tune.py`** splits search into `build` (CPU compilation), `run` (crash-resumable TPU timing with `--sync`, `--workload` dynamic-shape weights, and alternating `--finals` tournament rounds), and `pick` (writes `tune/tpu_v5e.json` / `tune/tpu_v6e.json`). Without a TPU, `estimate --device v5e --db DB` chooses by a cost model instead: on kernels like those it was fitted on, 0 to 8% slower than the best configuration on a v5e, where the defaults in the sources are 7 to 59% slower ([details](compiler/tuda-evolve/README.md#calibrating-the-estimate)). `auto_tune.py` drives entire model specs in `compiler/tuda-tune/specs/`.
 - **`tuda-cc --tune-db tune/tpu_v5e.json --tune-device 'TPU v5 lite'`** automatically applies tuned parameters (use `--tune-kernel NAME` when renaming a kernel in a graph). On v6e, v5e tile choices run up to 14% slower than v6e's own DB.
 - **`compiler/tuda-evolve/`** wraps `tuda-tune` with structural kernel evolution: CPU lint, full knob compilation, Mosaic simulator verification, calibrated cost-model gating, and interleaved TPU judging against an independent XLA reference ([compiler/tuda-evolve/README.md](compiler/tuda-evolve/README.md)).
 
@@ -296,15 +299,49 @@ paths.
 - [TPU validation](test/tpu/README.md) compares the same wrapper and inputs
   with each kernel body. The new harness distinguishes numerical equality
   from byte identity. [Fuzz tests](test/fuzz/README.md) compare host C++
-  against the interpreter and TPU; see the documented open cases.
+  against the interpreter and TPU, and optimized kernels against
+  unoptimized ones; see the documented open cases.
 
 ## Current C++ Subset Limitations
 
-- Supported: `if`/`else`, `for`, `while`, `do`, `break`, `continue`, `switch` (shared labels & fall-through), forward/backward `goto` (including into nested blocks and out of `tuda::run_scoped`), and early `return`.
-- Rejected: `goto` into a `switch` case or `for` condition/step, indirect calls, recursion, statement expressions, `for` loops with header cleanup destructors, and `switch` statements outside case labels.
-- Helper functions must be inlinable; support for control flow in an entry
-  kernel does not imply support for arbitrary C++ in all helpers. Grid
-  annotation arguments must use the supported literal spellings.
+A kernel has no stack, heap or call stack: every call is inlined and every local
+becomes registers. Within that, ordinary C++17 works.
+[test/frontend/cxx](test/frontend/cxx) holds one small kernel per feature, each
+compared with the host compiler, and one per limit with its error message
+(`unsupported.cpp`).
+
+- Control flow: `if`, `for`, range-based `for`, `while`, `do`, `break`,
+  `continue`, `switch` (shared labels and fall-through), `goto` (also into nested
+  blocks and out of `tuda::run_scoped`) and early `return`. Not: `goto` into a
+  `switch` case or a `for` condition or step, statements of a `switch` outside
+  its cases, `for` loops with destructors in the header, exceptions.
+- Locals: numbers, Tiles and refs, structs and classes (members, inheritance,
+  operators, destructors), C arrays, `std::array`, `std::pair`, `std::tuple`,
+  references and pointers into locals, lambdas. Not: bit-fields, variable-length
+  arrays, arrays above 8192 elements.
+- An array index may be a run-time value. A loop with a constant trip count is
+  unrolled when its variable indexes an array (up to 1024 iterations and about
+  16,000 operations); otherwise the access compares the index with every element
+  it can reach. That is fine for small tables and slow for large ones, and more
+  than 1024 elements are an error: pass such a table as an operand.
+- Constants: `constexpr` and `const` tables, also of structs and of pointers to
+  other tables. Not: globals or `static` locals that change.
+- Scalars: the TPU computes on 32-bit integers and floats. `short` and `char`
+  become 32-bit integers and 64-bit integers pairs of them, with the results C++
+  gives; a 64-bit operation costs several instructions, and a division whose
+  operands do not fit in 32 bits a loop of 64 steps. There is no `double`: one
+  operation on floats that is rounded to float at once works (`x * 0.5`), any
+  other is an error (write `0.1f`).
+- Math: `std::` and `tuda::` functions with a TPU instruction. `exp`, `log`,
+  `pow`, `sin`, division and `sqrt` round as the TPU does, not as the host. `fmod`,
+  `asin`, `acos`, `sinh`, `cosh`, `log10` and a few others are errors that name a
+  replacement.
+- Tiles: the operators, `?:`, `t[k]` to read or assign one element (`k` counts row
+  by row), `__builtin_convertvector` and `__builtin_elementwise_*`. Not `++t`; write
+  `t += 1`.
+- Calls: any function defined in the same translation unit. Not: recursion,
+  virtual calls, and function pointers that are only known at run time.
+- Grid annotation arguments must use the supported literal spellings.
 
 ## License
 

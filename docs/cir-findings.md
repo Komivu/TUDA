@@ -10,6 +10,7 @@ them and checks the shapes below (`ctest -R frontend.cir`).
 ```sh
 clang++ -std=c++17 -O0 -target x86_64-unknown-linux-gnu \
   -fclangir -emit-cir -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off \
+  -fno-math-errno \
   -I include examples/vector_add/vector_add_kernel.cpp -o vector_add.cir
 ```
 
@@ -18,6 +19,7 @@ clang++ -std=c++17 -O0 -target x86_64-unknown-linux-gnu \
 | `-Xclang -fno-clangir-call-conv-lowering` | **Required.** `-emit-cir` runs the CIR-to-CIR pipeline, which on x86_64 includes `CallConvLowering`: `VmemRef` params become `!cir.ptr<!void>` with `"coerce"` allocas + bitcasts, Tile args become `byval` pointers. The driver spelling `-fno-clangir-call-conv-lowering` is accepted but *not forwarded* to cc1 ("argument unused"), so it must go through `-Xclang`. `-Xclang -clangir-disable-passes` gives byte-identical output at `-O0`. |
 | `-O0` | At `-O1+` CIRSimplify folds `scalar * tile` splats into huge `#cir.const_vector`s and CIRGen adds `cir.cleanup.scope`, `cir.lifetime.start/end` and `tbaa` attrs. At `-O0` the IR is simpler; tpu-opt canonicalizes anyway. Functions get `no_inline` and `optnone`. |
 | `-ffp-contract=off` | Otherwise `a * s + b` is emitted as `cir.fmuladd`. With it, plain `cir.fmul` + `cir.fadd`. (tpu-opt may still want to handle `cir.fmuladd` → `vector.fma` defensively.) |
+| `-fno-math-errno` | `std::sqrt`, `std::exp` ... become `cir.sqrt`, `cir.exp` ... instead of calls of library functions that could set errno. |
 | `-target x86_64-unknown-linux-gnu` | Any host triple works; x86_64 makes `__bf16` and the record layout predictable. CIR module attrs record the triple; tpu-opt must ignore them. |
 
 No `errorNYI` / unsupported diagnostics were hit by anything in the examples or

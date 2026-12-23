@@ -273,6 +273,34 @@ class EndToEnd(unittest.TestCase):
     self.assertNotEqual(p.returncode, 0)
     self.assertIn("ADD_BM", p.stderr)
 
+  def test_2_estimate(self):
+    if importlib.util.find_spec("numpy") is None:
+      self.skipTest("the cost model needs numpy")
+    d = os.path.join(self.tmp, "est")
+    shutil.copytree(self.cands, d)
+    db = os.path.join(self.tmp, "est.json")
+    entry = lambda: json.load(open(db))["entries"]
+    p = run("estimate", d, "--device", "v5e", "--db", db, "--top", "1")
+    self.assertIn("4 candidates estimated", p.stdout)
+    # 64 rows in one step beat eight steps of 8 rows.
+    self.assertEqual(entry()[0]["defines"], {"ADD_BM": "64", "ADD_NB": "1"})
+    self.assertEqual(entry()[0]["device"], "TPU v5 lite")
+    self.assertTrue(entry()[0]["estimated"])
+    self.assertIn("estimated", run("show", db).stdout)
+    with open(os.path.join(d, "manifest.json")) as f:
+      self.assertEqual([c["id"] for c in json.load(f)["candidates"]], ["ADD_BM8", "ADD_BM64"])
+    # A measurement replaces the estimate, and an estimate no measurement.
+    fake = os.path.join(self.tmp, "fake_est.json")
+    with open(fake, "w") as f:
+      json.dump({"_device": "TPU v5 lite", "ADD_BM8": 1.0, "ADD_BM64": 2.0}, f)
+    run("run", d, "--fake", fake, "--db", db)
+    self.assertIn("kept", run("estimate", d, "--device", "v5e", "--db", db).stdout)
+    self.assertEqual(len(entry()), 1)
+    self.assertEqual(entry()[0]["defines"]["ADD_BM"], "8")
+    self.assertNotIn("estimated", entry()[0])
+    p = run("estimate", d, "--device", "v9", ok=False)
+    self.assertIn("no cost model for device", p.stderr)
+
   def test_3_run_resume_pick(self):
     fake = os.path.join(self.tmp, "fake.json")
     with open(fake, "w") as f:

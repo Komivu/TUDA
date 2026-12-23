@@ -35,6 +35,8 @@
 #include "mlir/IR/Matchers.h"
 #include "mlir/Pass/Pass.h"
 #include "mlir/Transforms/DialectConversion.h"
+#include "llvm/ADT/FloatingPointMode.h"
+#include "llvm/ADT/StringSwitch.h"
 #include "llvm/Demangle/Demangle.h"
 
 #ifdef TUDA_HAVE_MOSAIC
@@ -181,7 +183,7 @@ struct ConstantPattern : OpConversionPattern<cir::ConstantOp> {
 };
 
 enum class Bin { Add, Sub, Mul, Div, Rem, And, Or, Xor, Max, Min,
-                 MaxNum, MinNum, Maximum, Minimum, Pow, CopySign };
+                 MaxNum, MinNum, Maximum, Minimum, Pow, CopySign, ATan2 };
 
 template <typename CirOp>
 struct BinaryPattern : OpConversionPattern<CirOp> {
@@ -256,6 +258,9 @@ struct BinaryPattern : OpConversionPattern<CirOp> {
     case Bin::CopySign:
       r = math::CopySignOp::create(rw, loc, a, b);
       break;
+    case Bin::ATan2:
+      r = math::Atan2Op::create(rw, loc, a, b);
+      break;
     }
     rw.replaceOp(op, r);
     return success();
@@ -319,8 +324,18 @@ struct ShiftPattern : OpConversionPattern<cir::ShiftOp> {
   matchAndRewrite(cir::ShiftOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rw) const override {
     Value v = adaptor.getValue(), amt = adaptor.getAmount();
-    if (v.getType() != amt.getType())
-      return op.emitError("shift amount type must match the value type");
+    Type t = v.getType();
+    if (t != amt.getType()) {
+      // C++ does not convert the amount to the type of the value.
+      unsigned vw = getElementTypeOrSelf(t).getIntOrFloatBitWidth(),
+               aw = getElementTypeOrSelf(amt.getType()).getIntOrFloatBitWidth();
+      if (vw < aw)
+        amt = arith::TruncIOp::create(rw, op.getLoc(), t, amt);
+      else if (isSignedCIR(op.getAmount().getType()))
+        amt = arith::ExtSIOp::create(rw, op.getLoc(), t, amt);
+      else
+        amt = arith::ExtUIOp::create(rw, op.getLoc(), t, amt);
+    }
     if (op.getIsShiftleft())
       rw.replaceOpWithNewOp<arith::ShLIOp>(op, v, amt);
     else if (isSignedCIR(op.getValue().getType()))
@@ -384,8 +399,24 @@ struct CmpPattern : OpConversionPattern<cir::CmpOp> {
   matchAndRewrite(cir::CmpOp op, OpAdaptor adaptor,
                   ConversionPatternRewriter &rw) const override {
     Value a = adaptor.getLhs(), b = adaptor.getRhs();
+    if (isa<FloatType>(a.getType())) {
+      using P = arith::CmpFPredicate;
+      P p = P::UNE;
+      switch (op.getKind()) {
+      case cir::CmpOpKind::lt: p = P::OLT; break;
+      case cir::CmpOpKind::le: p = P::OLE; break;
+      case cir::CmpOpKind::gt: p = P::OGT; break;
+      case cir::CmpOpKind::ge: p = P::OGE; break;
+      case cir::CmpOpKind::eq: p = P::OEQ; break;
+      default: break;
+      }
+      rw.replaceOpWithNewOp<arith::CmpFOp>(op, p, a, b);
+      return success();
+    }
     if (!a.getType().isIntOrIndex())
-      return op.emitError("only integer scalar comparisons are supported");
+      return op.emitError("this comparison is not supported in TPU kernels "
+                          "(only numbers, bools and pointers into one local "
+                          "array can be compared)");
     rw.replaceOpWithNewOp<arith::CmpIOp>(
         op, intPred(op.getKind(), isSignedCIR(op.getLhs().getType())), a, b);
     return success();
@@ -494,6 +525,249 @@ struct VecSplatPattern : OpConversionPattern<cir::VecSplatOp> {
   }
 };
 
+// t[k] of a Tile: k counts the elements row by row. A run-time k rotates the
+// element to the corner first: Mosaic extracts at constant positions only.
+struct VecExtractPattern : OpConversionPattern<cir::VecExtractOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::VecExtractOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value x = adaptor.getVec(), index = adaptor.getIndex();
+    auto vt = dyn_cast<VectorType>(x.getType());
+    if (!vt)
+      return rw.notifyMatchFailure(op, "unsupported");
+    int64_t rank = vt.getRank();
+    SmallVector<int64_t> at(rank, 0), ones(rank, 1);
+    APInt c;
+    if (matchPattern(index, m_ConstantInt(&c))) {
+      int64_t k = c.getSExtValue();
+      if (k < 0 || k >= vt.getNumElements())
+        return op.emitError("this index is outside of the Tile");
+      for (int64_t d = rank - 1; d >= 0; --d) {
+        at[d] = k % vt.getDimSize(d);
+        k /= vt.getDimSize(d);
+      }
+    } else {
+#ifdef TUDA_HAVE_MOSAIC
+      if (rank != 2)
+        return op.emitError("a run-time index into a Tile needs a 2-D Tile");
+      auto [r, col] = rowAndColumn(rw, loc, vt, index);
+      Value pos[] = {r, col};
+      for (int d = 0; d < 2; ++d) {
+        Value n = i32(rw, loc, vt.getDimSize(d));
+        Value shift = arith::RemUIOp::create(
+            rw, loc, arith::SubIOp::create(rw, loc, n, pos[d]), n);
+        if (vt.getDimSize(d) != 1)
+          x = tpu::DynamicRotateOp::create(rw, loc, vt, x, shift,
+                                           rw.getSI32IntegerAttr(d),
+                                           IntegerAttr(), IntegerAttr());
+      }
+#else
+      return op.emitError("a run-time index into a Tile needs the Mosaic tpu "
+                          "dialect");
+#endif
+    }
+    x = vector::ExtractStridedSliceOp::create(rw, loc, x, at, ones, ones);
+    rw.replaceOpWithNewOp<vector::ExtractOp>(op, x,
+                                             SmallVector<int64_t>(rank, 0));
+    return success();
+  }
+
+  static Value i32(OpBuilder &b, Location loc, int64_t v) {
+    return arith::ConstantOp::create(b, loc, b.getI32IntegerAttr(int32_t(v)));
+  }
+  static std::pair<Value, Value> rowAndColumn(OpBuilder &b, Location loc,
+                                              VectorType vt, Value index) {
+    if (index.getType() != b.getI32Type())
+      index = index.getType().getIntOrFloatBitWidth() > 32
+                  ? Value(arith::TruncIOp::create(b, loc, b.getI32Type(), index))
+                  : Value(arith::ExtSIOp::create(b, loc, b.getI32Type(), index));
+    Value n = i32(b, loc, vt.getDimSize(1));
+    return {arith::DivUIOp::create(b, loc, index, n),
+            arith::RemUIOp::create(b, loc, index, n)};
+  }
+};
+
+// t[k] = v: v where the row and the column are those of k.
+struct VecInsertPattern : OpConversionPattern<cir::VecInsertOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::VecInsertOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+#ifdef TUDA_HAVE_MOSAIC
+    Location loc = op.getLoc();
+    Value x = adaptor.getVec();
+    auto vt = dyn_cast<VectorType>(x.getType());
+    if (!vt || vt.getRank() != 2)
+      return op.emitError("assigning an element needs a 2-D Tile");
+    APInt c;
+    if (matchPattern(adaptor.getIndex(), m_ConstantInt(&c)) &&
+        c.uge(vt.getNumElements()))
+      return op.emitError("this index is outside of the Tile");
+    auto [r, col] =
+        VecExtractPattern::rowAndColumn(rw, loc, vt, adaptor.getIndex());
+    auto it = VectorType::get(vt.getShape(), rw.getI32Type());
+    Value mask;
+    Value pos[] = {r, col};
+    for (int32_t d = 0; d < 2; ++d) {
+      Value n = tpu::IotaOp::create(rw, loc, it, rw.getDenseI32ArrayAttr({d}));
+      Value here = arith::CmpIOp::create(
+          rw, loc, arith::CmpIPredicate::eq, n,
+          vector::BroadcastOp::create(rw, loc, it, pos[d]));
+      mask = mask ? Value(arith::AndIOp::create(rw, loc, mask, here)) : here;
+    }
+    rw.replaceOpWithNewOp<arith::SelectOp>(
+        op, mask, vector::BroadcastOp::create(rw, loc, vt, adaptor.getValue()),
+        x);
+    return success();
+#else
+    return op.emitError("assigning an element of a Tile needs the Mosaic tpu "
+                        "dialect");
+#endif
+  }
+};
+
+// std::isnan, isinf, isfinite, isnormal.
+struct IsFPClassPattern : OpConversionPattern<cir::IsFPClassOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::IsFPClassOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    using P = arith::CmpFPredicate;
+    Location loc = op.getLoc();
+    Value x = adaptor.getSrc();
+    auto ft = dyn_cast<FloatType>(x.getType());
+    if (!ft)
+      return rw.notifyMatchFailure(op, "unsupported");
+    auto cst = [&](const APFloat &v) -> Value {
+      return arith::ConstantOp::create(rw, loc, rw.getFloatAttr(ft, v));
+    };
+    const llvm::fltSemantics &sem = ft.getFloatSemantics();
+    Value inf = cst(APFloat::getInf(sem));
+    Value mag = math::AbsFOp::create(rw, loc, x);
+    Value r;
+    switch (static_cast<unsigned>(op.getFlags())) {
+    case llvm::fcNan:
+      r = arith::CmpFOp::create(rw, loc, P::UNE, x, x);
+      break;
+    case llvm::fcInf:
+      r = arith::CmpFOp::create(rw, loc, P::OEQ, mag, inf);
+      break;
+    case llvm::fcFinite:
+      r = arith::CmpFOp::create(rw, loc, P::OLT, mag, inf);
+      break;
+    case llvm::fcNormal:
+      r = arith::AndIOp::create(
+          rw, loc, arith::CmpFOp::create(rw, loc, P::OLT, mag, inf),
+          arith::CmpFOp::create(rw, loc, P::OGE, mag,
+                                cst(APFloat::getSmallestNormalized(sem))));
+      break;
+    default:
+      return op.emitError("this floating-point classification is not "
+                          "supported in TPU kernels (isnan, isinf, isfinite "
+                          "and isnormal are)");
+    }
+    rw.replaceOp(op, r);
+    return success();
+  }
+};
+
+struct SignBitPattern : OpConversionPattern<cir::SignBitOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::SignBitOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value x = adaptor.getInput();
+    Type t = getTypeConverter()->convertType(op.getResult());
+    if (!t || !isa<FloatType>(x.getType()))
+      return rw.notifyMatchFailure(op, "unsupported");
+    Type it = rw.getIntegerType(x.getType().getIntOrFloatBitWidth());
+    Value neg = arith::CmpIOp::create(
+        rw, loc, arith::CmpIPredicate::slt,
+        arith::BitcastOp::create(rw, loc, it, x),
+        arith::ConstantOp::create(rw, loc, rw.getIntegerAttr(it, 0)));
+    rw.replaceOp(op, t == neg.getType()
+                         ? neg
+                         : Value(arith::ExtUIOp::create(rw, loc, t, neg)));
+    return success();
+  }
+};
+
+// lround / lrint: a rounding function, then the cast to long.
+template <typename CirOp, typename MathOp>
+struct RoundToIntPattern : OpConversionPattern<CirOp> {
+  using OpConversionPattern<CirOp>::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(CirOp op, typename CirOp::Adaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    Type t = this->getTypeConverter()->convertType(op.getResult());
+    Value r = MathOp::create(rw, op.getLoc(), adaptor.getOperands()[0]);
+    rw.replaceOpWithNewOp<arith::FPToSIOp>(op, t, r);
+    return success();
+  }
+};
+
+// atan(x) = atan2(x, 1), which the TPU has.
+struct ATanPattern : OpConversionPattern<cir::ATanOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::ATanOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    Value x = adaptor.getOperands()[0];
+    rw.replaceOpWithNewOp<math::Atan2Op>(
+        op, x, constantLike(rw, op.getLoc(), x.getType(), 1));
+    return success();
+  }
+};
+
+struct RotatePattern : OpConversionPattern<cir::RotateOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::RotateOp op, OpAdaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    Location loc = op.getLoc();
+    Value x = adaptor.getInput(), n = adaptor.getAmount();
+    Type t = x.getType();
+    if (n.getType() != t)
+      return rw.notifyMatchFailure(op, "unsupported");
+    unsigned w = getElementTypeOrSelf(t).getIntOrFloatBitWidth();
+    Value mask = constantLike(rw, loc, t, w - 1);
+    Value m = arith::AndIOp::create(rw, loc, n, mask);
+    Value k = arith::AndIOp::create(
+        rw, loc,
+        arith::SubIOp::create(rw, loc, constantLike(rw, loc, t, 0), n), mask);
+    if (!op.isRotateLeft())
+      std::swap(m, k);
+    rw.replaceOpWithNewOp<arith::OrIOp>(
+        op, arith::ShLIOp::create(rw, loc, x, m),
+        arith::ShRUIOp::create(rw, loc, x, k));
+    return success();
+  }
+};
+
+// __builtin_expect(x, c) and the hints of [[likely]]: the value itself.
+template <typename CirOp> struct ForwardPattern : OpConversionPattern<CirOp> {
+  using OpConversionPattern<CirOp>::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(CirOp op, typename CirOp::Adaptor adaptor,
+                  ConversionPatternRewriter &rw) const override {
+    rw.replaceOp(op, adaptor.getOperands()[0]);
+    return success();
+  }
+};
+
+struct AssumePattern : OpConversionPattern<cir::AssumeOp> {
+  using OpConversionPattern::OpConversionPattern;
+  LogicalResult
+  matchAndRewrite(cir::AssumeOp op, OpAdaptor,
+                  ConversionPatternRewriter &rw) const override {
+    rw.eraseOp(op);
+    return success();
+  }
+};
+
 struct CastPattern : OpConversionPattern<cir::CastOp> {
   using OpConversionPattern::OpConversionPattern;
   LogicalResult
@@ -547,6 +821,9 @@ struct CastPattern : OpConversionPattern<cir::CastOp> {
       break;
     case cir::CastKind::bool_to_int:
       r = arith::ExtUIOp::create(rw, loc, to, src);
+      break;
+    case cir::CastKind::bool_to_float:
+      r = arith::UIToFPOp::create(rw, loc, to, src);
       break;
     case cir::CastKind::bitcast:
       if (fw != tw)
@@ -1143,7 +1420,8 @@ struct IntrinsicCallPattern : OpConversionPattern<cir::CallOp> {
     case IntrinsicKind::MathUnary: {
       Type rt = resultType();
       StringRef n = info->name;
-      bool binary = n == "atan2" || n == "pow" || n == "mulhi";
+      bool binary =
+          n == "atan2" || n == "pow" || n == "mulhi" || n == "copysign";
       if (args.size() != (binary ? 2u : 1u) || !rt)
         return op.emitError("bad tuda::") << info->name;
       Value x = args[0];
@@ -1174,6 +1452,8 @@ struct IntrinsicCallPattern : OpConversionPattern<cir::CallOp> {
         r = math::Atan2Op::create(rw, loc, x, args[1]);
       else if (n == "pow")
         r = math::PowFOp::create(rw, loc, x, args[1]);
+      else if (n == "copysign")
+        r = math::CopySignOp::create(rw, loc, x, args[1]);
       else if (n == "mulhi") {
         // lax.mulhi (lowering.py, _mulhi_lowering_rule): the high half of
         // arith.mulsi_extended / mului_extended.
@@ -1961,10 +2241,43 @@ struct ConvertCIRToMosaicPass
       decl.erase();
   }
 
+  // C and C++ library functions and builtins without a TPU instruction.
+  LogicalResult rejectUnsupported(func::FuncOp f) {
+    WalkResult wr = f.walk([](Operation *op) {
+      if (!op->getDialect() || !isa<cir::CIRDialect>(op->getDialect()))
+        return WalkResult::advance();
+      StringRef name = op->getName().stripDialect();
+      StringRef hint =
+          llvm::StringSwitch<StringRef>(name)
+              .Case("fmod", "x - y * std::trunc(x / y), for quotients that fit "
+                            "in a float")
+              .Case("asin", "std::atan2(x, std::sqrt((1 - x) * (1 + x)))")
+              .Case("acos", "std::atan2(std::sqrt((1 - x) * (1 + x)), x)")
+              .Case("sinh", "0.5f * (std::exp(x) - std::exp(-x))")
+              .Case("cosh", "0.5f * (std::exp(x) + std::exp(-x))")
+              .Case("exp10", "std::exp2(x * 3.3219281f)")
+              .Case("log10", "std::log2(x) * 0.30103f")
+              .Case("ldexp", "x * std::exp2(float(n))")
+              .Cases({"frexp", "modf"}, "std::trunc and std::log2")
+              .Cases({"bitreverse", "byte_swap", "clrsb", "ffs", "parity",
+                      "fshl", "fshr"},
+                     "shifts and masks")
+              .Default("");
+      if (hint.empty())
+        return WalkResult::advance();
+      op->emitError("the TPU has no instruction for '")
+          << name << "'; use " << hint;
+      return WalkResult::interrupt();
+    });
+    return failure(wr.wasInterrupted());
+  }
+
   // Dialect conversion of a body (the kernel or an index-map transform).
   LogicalResult convertBody(func::FuncOp f,
                             CIRToMosaicTypeConverter &converter,
                             const KernelSpec &spec) {
+    if (failed(rejectUnsupported(f)))
+      return failure();
     MLIRContext *ctx = f.getContext();
     ConversionTarget target(*ctx);
     target.addLegalDialect<arith::ArithDialect, math::MathDialect,
@@ -2002,6 +2315,23 @@ struct ConvertCIRToMosaicPass
                  UnaryPattern<cir::CeilOp, math::CeilOp>,
                  UnaryPattern<cir::RoundOp, math::RoundOp>,
                  UnaryPattern<cir::TruncOp, math::TruncOp>,
+                 UnaryPattern<cir::RoundEvenOp, math::RoundEvenOp>,
+                 UnaryPattern<cir::RintOp, math::RoundEvenOp>,
+                 UnaryPattern<cir::NearbyintOp, math::RoundEvenOp>,
+                 UnaryPattern<cir::TanOp, math::TanOp>,
+                 UnaryPattern<cir::Exp2Op, math::Exp2Op>,
+                 UnaryPattern<cir::Log2Op, math::Log2Op>,
+                 UnaryPattern<cir::BitClzOp, math::CountLeadingZerosOp>,
+                 UnaryPattern<cir::BitCtzOp, math::CountTrailingZerosOp>,
+                 UnaryPattern<cir::BitPopcountOp, math::CtPopOp>,
+                 RoundToIntPattern<cir::LroundOp, math::RoundOp>,
+                 RoundToIntPattern<cir::LlroundOp, math::RoundOp>,
+                 RoundToIntPattern<cir::LrintOp, math::RoundEvenOp>,
+                 RoundToIntPattern<cir::LlrintOp, math::RoundEvenOp>,
+                 ATanPattern, RotatePattern, VecExtractPattern,
+                 VecInsertPattern, IsFPClassPattern, SignBitPattern,
+                 ForwardPattern<cir::ExpectOp>, ForwardPattern<cir::FreezeOp>,
+                 AssumePattern,
                  IntUnaryPattern<cir::MinusOp>, IntUnaryPattern<cir::NotOp>,
                  IntUnaryPattern<cir::IncOp>, IntUnaryPattern<cir::DecOp>,
                  IntUnaryPattern<cir::AbsOp>, FmaPattern<cir::FMAOp>,
@@ -2028,6 +2358,7 @@ struct ConvertCIRToMosaicPass
     patterns.add<BinaryPattern<cir::FMinimumOp>>(converter, ctx, Bin::Minimum);
     patterns.add<BinaryPattern<cir::PowOp>>(converter, ctx, Bin::Pow);
     patterns.add<BinaryPattern<cir::CopysignOp>>(converter, ctx, Bin::CopySign);
+    patterns.add<BinaryPattern<cir::ATan2Op>>(converter, ctx, Bin::ATan2);
 
     return applyPartialConversion(f, target, std::move(patterns));
   }
@@ -2244,6 +2575,8 @@ struct ConvertCIRToMosaicPass
                << " parameters";
     }
     f->setAttr("scratch_operands", b.getI64IntegerAttr(spec.scratch));
+    if (spec.mayAlias)
+      f->setAttr(kMayAliasAttr, b.getUnitAttr());
     f->setAttr("tpu.core_type", getTpuAttr(ctx, "core_type<" + spec.core + ">"));
 
     // Scalar-prefetch operands (the leading `prefetch` parameters) are extra

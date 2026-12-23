@@ -9,8 +9,8 @@ function(run)
 endfunction()
 set(types --operand f32[32,128] --operand f32[32,128] --result f32[32,128])
 run(${CLANGIR_CXX} -std=c++17 -O0 -target x86_64-unknown-linux-gnu -fclangir -emit-cir
-    -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off -I${INCLUDE_DIR} ${SRC}
-    -o ${WORK_DIR}/k.cir)
+    -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off -fno-math-errno
+    -I${INCLUDE_DIR} ${SRC} -o ${WORK_DIR}/k.cir)
 run(${TPU_OPT} ${WORK_DIR}/k.cir --tuda-to-mosaic -o ${WORK_DIR}/k.mosaic.mlir
     --emit-mosaic-bytecode=${WORK_DIR}/k.bc --mosaic-version=15)
 run(${TUDA_PACK} --kernel-name vector_add --body ${WORK_DIR}/k.bc --mosaic-version 15

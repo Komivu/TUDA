@@ -486,6 +486,7 @@ std::string RequestKey(const JitOptions& opts, const JitKernelSpec& spec) {
   for (const auto& [k, v] : spec.tune_defaults) h.UpdateField("TD", k + "=" + v);
   for (const auto& inc : spec.include_dirs) h.UpdateField("I", inc);
   for (const auto& pa : spec.pack_args) h.UpdateField("X", pa);
+  for (const auto& ca : spec.compile_args) h.UpdateField("cc_arg", ca);
   for (const auto& w : spec.workloads) h.UpdateField("workload", w);
   h.UpdateField("policy", std::to_string(int(opts.tune_policy)));
   h.UpdateField("tune_dev", opts.tune_device);
@@ -598,12 +599,14 @@ JitArtifact JitCompiler::CompileToStableHlo(const JitKernelSpec& spec) {
       bcmd.push_back("--workload");
       bcmd.push_back(w);
     }
-    for (const auto& pa : spec.pack_args) {
-      // tuda-tune splits each -X with shlex. Quote a single pack argument.
-      std::string arg = "-X=-Xpack '";
-      for (char c : pa) arg += c == '\'' ? "'\\''" : std::string(1, c);
-      bcmd.push_back(arg + "'");
-    }
+    // tuda-tune splits each -X with shlex, so quote a single argument.
+    auto quoted = [](const std::string& s) {
+      std::string q = "'";
+      for (char c : s) q += c == '\'' ? "'\\''" : std::string(1, c);
+      return q + "'";
+    };
+    for (const auto& pa : spec.pack_args) bcmd.push_back("-X=-Xpack " + quoted(pa));
+    for (const auto& ca : spec.compile_args) bcmd.push_back("-X=" + quoted(ca));
     ProcResult br = RunArgv(bcmd);
     if (br.exit_code != 0) {
       throw std::runtime_error("jit: tuda-tune build failed:\n" + br.output);
@@ -683,6 +686,7 @@ JitArtifact JitCompiler::CompileToStableHlo(const JitKernelSpec& spec) {
     cmd.push_back("-Xpack");
     cmd.push_back(pa);
   }
+  for (const auto& ca : spec.compile_args) cmd.push_back(ca);
   cmd.push_back("--write-config");
   cmd.push_back(tmp_cfg);
   cmd.push_back("-o");

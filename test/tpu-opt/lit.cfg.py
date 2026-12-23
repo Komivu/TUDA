@@ -29,7 +29,7 @@ config.substitutions.append(("%store_prefix",
 config.substitutions.append(("%cir_compile",
                              config.clangir_cxx + " -std=c++17 -O0 -target x86_64-unknown-linux-gnu"
                              " -fclangir -emit-cir -Xclang -fno-clangir-call-conv-lowering"
-                             " -ffp-contract=off -Wno-deprecated-builtins -I " +
+                             " -ffp-contract=off -fno-math-errno -Wno-deprecated-builtins -I " +
                              os.path.join(config.tuda_src_root, "include")))
 config.substitutions.append(("%tpu_opt", config.tpu_opt))
 config.substitutions.append(("FileCheck", config.filecheck))
