@@ -188,6 +188,21 @@ At `S=73,728` (`H=56`), `resolve_config.py` and `tuda-engine` account for
 libtpu's `(8, 128)` tile padding on 3D `SmemRef[H, NQ, NK]` and automatically
 select `RFA_BQ=3072, RFA_BK=1024` (688 KB padded SMEM).
 
+### Fewer heads per routed call
+
+`H3_ROUTE_HEADS=14 H3_SELF_ATTN=routed sh engine/h3/build_h3.sh OUT` builds the
+routed kernel for 14 heads, and the block graph calls it once per head group. The
+route table in SMEM shrinks with the head count. With all 56 heads, buckets from
+81,920 rows need a 4096-row query tile, which the compiler rejects. The default is
+all heads, and only `build_h3.sh` bundles support the setting, not the C++
+`--jit` path. Real weights, block 25, routed, v5e-1, libtpu 0.0.55, 2026-12-22:
+
+| Live rows | 56 heads per call | 14 heads per call |
+|---:|---:|---:|
+| 38,867 | 289.5 ms | **262.5 ms** |
+| 52,382 | 470.6 ms | **409.1 ms** |
+| 72,288 | 735.4 ms | **670.1 ms** |
+
 ### 50-Block Single-Chip HBM Streaming (21 GB Raw INT8 ConvRot Checkpoint)
 
 #### Pure-C++ Zero-Python `tuda-engine h3` (direct raw checkpoint, parallel `pread()` + `FromHostBatch` + reusable staging buffer)

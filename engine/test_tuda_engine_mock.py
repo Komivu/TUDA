@@ -629,6 +629,26 @@ subprocess.run(cmd, check=True)
       assert recs["gemm_ff13"]["GM_BM"] == "512" and recs["gemm_ff13"]["GM_BN"] == "512" and recs["gemm_ff13"]["GM_NBUF"] == "2", recs["gemm_ff13"]
       assert recs["attn_self"][f"{pfx}_BQ"] == exp_bq and recs["attn_self"][f"{pfx}_BK"] == exp_bk and recs["attn_self"][f"{pfx}_EXP2"] == exp_exp2, (s_arg, mode, recs["attn_self"])
 
+    # Fewer heads per routed call keep the SMEM route table small, so long
+    # sequences keep a 2048-row query tile. The graph calls the kernel per group.
+    hg_dir = os.path.join(tmp, "h3_route_heads")
+    hg_env = dict(os.environ, H3_S="114688", H3_ROUTE_HEADS="14", H3_SELF_ATTN="routed",
+                  TUDA_DEVICE="v5e", TUDA_TUNE_DB="", TUDA_CC=fake_cc)
+    subprocess.run(["sh", "engine/h3/build_h3.sh", hg_dir],
+                   cwd=os.path.dirname(eng_dir), env=hg_env, check=True)
+    with open(os.path.join(hg_dir, "h3_build.json")) as f:
+      meta = json.load(f)
+    assert (meta["heads"], meta["route_heads"], meta["rows"]["fa_q"]) == (56, 14, 2048), meta
+    hg_mlir = os.path.join(hg_dir, "h3_block.stablehlo.mlir")
+    subprocess.run([engine, "h3", "--bundle", hg_dir, "--time-dim", "8",
+                    "--self-attn", "routed", "-o", hg_mlir], check=True)
+    with open(hg_mlir) as f:
+      calls = [line for line in f if "call" in line and "attn_self" in line and "tensor<14x56x" in line]
+    assert len(calls) == 4, calls
+    bad = subprocess.run([sys.executable, rc_py, "--target", "h3", "--out", hg_dir],
+                         env=dict(hg_env, H3_ROUTE_HEADS="15"), capture_output=True, text=True)
+    assert bad.returncode and "H3_ROUTE_HEADS" in bad.stderr, bad.stderr
+
     # AOT: the Q2 projection has no gated residual and may win a different
     # row tile from O. Its compiler flags, graph constants and manifest must agree.
     db_q2 = os.path.join(tmp, "q2.json")

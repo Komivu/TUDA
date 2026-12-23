@@ -670,6 +670,10 @@ def resolve_h3(env, db_path=None, tune_device=None):
   if SELF_ATTN not in ("varlen", "dense", "routed"):
     raise ValueError(f"H3_SELF_ATTN must be varlen, dense, or routed, got {SELF_ATTN!r}")
   MAX_SEQS = _int_env(env, "H3_MAX_SEQS") or 64
+  # Heads per routed attention call. 0 or unset: all of them.
+  RH = _int_env(env, "H3_ROUTE_HEADS") or H
+  if H % RH:
+    raise ValueError(f"H3_ROUTE_HEADS={RH} must divide H3_H={H}")
   A = H * 128
   Q = 3 * A
   dev = _resolve_dev(env)
@@ -701,7 +705,7 @@ def resolve_h3(env, db_path=None, tune_device=None):
     gf_def = {"GM_BM": gf_bm, "GM_BN": gf_bn, "GM_KC": _pick_divisor(C, C, kc_cands, align=256), "GM_NBUF": _clamp_nbuf(2, 2 * F, gf_bn)}
     g2_def = {"GM_BM": g2_bm, "GM_BN": g2_bn, "GM_KC": _pick_divisor(F, F, (14336, 7168, 3584, 1792, 1024, 512, 256), align=256), "GM_NBUF": _clamp_nbuf(3, C, g2_bn)}
     if SELF_ATTN == "routed":
-      fa_bq, fa_bk = _pick_routed_bq_bk(S, H, 1024, 1024)
+      fa_bq, fa_bk = _pick_routed_bq_bk(S, RH, 1024, 1024)
     else:
       fa_bq = _pick_divisor(S, 2048, (2048, 1024, 512, 256, 128))
       fa_bk = _pick_divisor(S, 2048, (2048, 1024, 512, 256, 128))
@@ -728,7 +732,7 @@ def resolve_h3(env, db_path=None, tune_device=None):
       fa_bk = _pick_divisor(S, 512, (2048, 1536, 1024, 512, 256, 128))
       fa_exp2 = 0
     elif SELF_ATTN == "routed":
-      fa_bq, fa_bk = _pick_routed_bq_bk(S, H, 2048, 512)
+      fa_bq, fa_bk = _pick_routed_bq_bk(S, RH, 2048, 512)
       fa_exp2 = 1
     else:
       fa_bk = _pick_divisor(S, 1024, (2048, 1536, 1024, 512, 256, 128))
@@ -778,22 +782,22 @@ def resolve_h3(env, db_path=None, tune_device=None):
     nk_def = _div_check("FA_BK", S, fa_def["FA_BK"])
     sub = ((S // 64) + 127) // 128 * 128
     attn_ops = [
-        f"s32[{H},{nq_def}]", "s32[1]", f"s32[{H},{nq_def},{nk_def}]",
-        f"bf16[{H},{nq_def},{fa_def['FA_BQ']},128]",
-        f"bf16[{H},{nk_def},{fa_def['FA_BK']},128]",
-        f"bf16[{H},{nk_def},{fa_def['FA_BK']},128]",
-        f"bf16[{H},{sub},128]", f"bf16[{H},{sub},128]",
-        f"f32[{H},{nq_def},1,{sub}]",
+        f"s32[{RH},{nq_def}]", "s32[1]", f"s32[{RH},{nq_def},{nk_def}]",
+        f"bf16[{RH},{nq_def},{fa_def['FA_BQ']},128]",
+        f"bf16[{RH},{nk_def},{fa_def['FA_BK']},128]",
+        f"bf16[{RH},{nk_def},{fa_def['FA_BK']},128]",
+        f"bf16[{RH},{sub},128]", f"bf16[{RH},{sub},128]",
+        f"f32[{RH},{nq_def},1,{sub}]",
     ]
-    attn_res = [f"bf16[{H},{nq_def},{fa_def['FA_BQ']},128]"]
+    attn_res = [f"bf16[{RH},{nq_def},{fa_def['FA_BQ']},128]"]
     attn_k = _resolve_h3_kernel(
         "attn_self", "routed_flash_attention",
-        {"RFA_H": H, "RFA_S": S, "RFA_GROUP": 64, "RFA_PROXY": 1, "RFA_LIVE": 1},
+        {"RFA_H": RH, "RFA_S": S, "RFA_GROUP": 64, "RFA_PROXY": 1, "RFA_LIVE": 1},
         attn_ops, attn_res,
         {"RFA_BQ": fa_def["FA_BQ"], "RFA_BK": fa_def["FA_BK"], "RFA_EXP2": fa_def["FA_EXP2"], "RFA_ONES": fa_def["FA_ONES"]},
         {"RFA_BQ": "FA_BQ", "RFA_BK": "FA_BK", "RFA_EXP2": "FA_EXP2", "RFA_ONES": "FA_ONES"},
         env, db, tune_dev,
-        S=S, H=H,
+        S=S, H=RH,
     )
     FA_BQ = int(attn_k["defines"]["RFA_BQ"])
     FA_BK = int(attn_k["defines"]["RFA_BK"])
@@ -864,7 +868,7 @@ def resolve_h3(env, db_path=None, tune_device=None):
   ff13_block = int(gf_k["defines"]["GM_BN"])
   sh_vars = {
       "DEV": dev,
-      "S": S, "C": C, "H": H, "A": A, "Q": Q, "F": F,
+      "S": S, "C": C, "H": H, "A": A, "Q": Q, "F": F, "RH": RH,
       "TIME_DIM": TIME_DIM, "MOD_ROWS": MOD_ROWS, "ROT_DIM": ROT_DIM,
       "ROT": ROT, "SELF_ATTN": SELF_ATTN, "MAX_SEQS": MAX_SEQS,
       "BS": BS,
@@ -880,7 +884,7 @@ def resolve_h3(env, db_path=None, tune_device=None):
   build_meta = {
       "bucket": S, "hidden": C, "heads": H, "ffn": F, "ff13_block": ff13_block,
       "time_dim": TIME_DIM, "mod_rows": MOD_ROWS, "rot_dim": ROT_DIM,
-      "rot": ROT, "max_seqs": MAX_SEQS, "self_attn": SELF_ATTN,
+      "rot": ROT, "max_seqs": MAX_SEQS, "self_attn": SELF_ATTN, "route_heads": RH,
       "fa_exp2": FA_EXP2, "fa_t": FA_T, "fa_ones": FA_ONES, "fa_nkc": FA_NKC,
       "device": dev, "tune_db": tune_db, "tune_device": tune_dev,
       "rows": rows,

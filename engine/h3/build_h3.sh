@@ -56,15 +56,15 @@ elif [ "$SELF_ATTN" = "routed" ]; then
   NQ=$((S / FA_BQ))
   NK=$((S / FA_BK))
   SUB=$(( ((S / 64) + 127) / 128 * 128 ))
-  k attn_self "$RFA" -DTUDA_MAX_SMEM_BYTES=786432 -DRFA_NAME=attn_self -DRFA_H="$H" -DRFA_S="$S" \
+  k attn_self "$RFA" -DTUDA_MAX_SMEM_BYTES=786432 -DRFA_NAME=attn_self -DRFA_H="$RH" -DRFA_S="$S" \
     -DRFA_BQ="$FA_BQ" -DRFA_BK="$FA_BK" -DRFA_NQ="$NQ" -DRFA_NK="$NK" \
     -DRFA_GROUP=64 -DRFA_PROXY=1 -DRFA_LIVE=1 \
     -DRFA_EXP2="$FA_EXP2" -DRFA_ONES="$FA_ONES" -k attn_self \
-    --operand "s32[$H,$NQ]" --operand "s32[1]" --operand "s32[$H,$NQ,$NK]" \
-    --operand "bf16[$H,$NQ,$FA_BQ,128]" --operand "bf16[$H,$NK,$FA_BK,128]" \
-    --operand "bf16[$H,$NK,$FA_BK,128]" --operand "bf16[$H,$SUB,128]" \
-    --operand "bf16[$H,$SUB,128]" --operand "f32[$H,$NQ,1,$SUB]" \
-    --result "bf16[$H,$NQ,$FA_BQ,128]"
+    --operand "s32[$RH,$NQ]" --operand "s32[1]" --operand "s32[$RH,$NQ,$NK]" \
+    --operand "bf16[$RH,$NQ,$FA_BQ,128]" --operand "bf16[$RH,$NK,$FA_BK,128]" \
+    --operand "bf16[$RH,$NK,$FA_BK,128]" --operand "bf16[$RH,$SUB,128]" \
+    --operand "bf16[$RH,$SUB,128]" --operand "f32[$RH,$NQ,1,$SUB]" \
+    --result "bf16[$RH,$NQ,$FA_BQ,128]"
 else
   k attn_self "$BLK" -DDB_S="$S" -DDB_H="$H" -DDB_BS="$BS" -DDB_NS=$((S / BS)) \
     -DDB_DYN=1 -DFA_KV_DYN=1 -DFA_NAME=attn_self -DFA_SKV="$S" -DFA_VOFF=$((2 * H)) \

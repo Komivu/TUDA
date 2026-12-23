@@ -10,6 +10,12 @@
   `wait_send()` and `wait_recv()` may replace the existing combined wait.
   This does not add multi-device execution to the standalone PJRT runtime.
 
+### H3
+
+- `H3_ROUTE_HEADS=14` builds routed attention for groups of 14 heads. This makes
+  buckets from 81,920 rows buildable and was 9-13% faster per block from 38,867 to
+  72,288 live rows. The default is unchanged. See [engine/h3](engine/h3/README.md).
+
 ### Execution plans
 
 - `tuda::plan` describes a model as stages and dispatches it by a separate plan:

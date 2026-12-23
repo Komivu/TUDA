@@ -1948,15 +1948,24 @@ plan::Program BuildH3Program(const KernelBundle& kb, int layers, int64_t time_di
       Value k_h = g.Transpose(g.Reshape(qk[1], {S, H, 128}), {1, 0, 2});
       Value v_flat = g.Slice(qkv, {0, 2 * A}, {S, 3 * A});
       Value v_h = g.Transpose(g.Reshape(v_flat, {S, H, 128}), {1, 0, 2});
-      H3RoutedInputs rt = EmitH3DeviceRouting(g, q_h, k_h, v_h, n, protected_kv, kv_ratio,
-                                              H, S, rfa_bq, rfa_bk, /*group=*/64);
-      Value att4 = g.Call(kb.Get("attn_self"),
-                          {rt.counts, rt.live1, rt.route,
-                           g.Reshape(q_h, {H, nq, rfa_bq, 128}),
-                           g.Reshape(k_h, {H, rfa_nk, rfa_bk, 128}),
-                           g.Reshape(v_h, {H, rfa_nk, rfa_bk, 128}),
-                           rt.kp, rt.vp, rt.bias})[0];
-      att = g.Reshape(g.Transpose(g.Reshape(att4, {H, S, 128}), {1, 0, 2}), {S, A});
+      // The kernel may take fewer heads per call than the model has: its SMEM
+      // route table grows as heads * NQ * NK and overflows on long sequences.
+      const int64_t hg = tuda::runtime::ParseMlirTensorType(sa_s.operand_types[0]).dims[0];
+      if (hg <= 0 || H % hg) throw std::runtime_error("h3: attn_self heads must divide the model's");
+      for (int64_t h0 = 0; h0 < H; h0 += hg) {
+        auto part = [&](Value t) { return hg == H ? t : g.Slice(t, {h0, 0, 0}, {h0 + hg, S, 128}); };
+        Value q_p = part(q_h), k_p = part(k_h), v_p = part(v_h);
+        H3RoutedInputs rt = EmitH3DeviceRouting(g, q_p, k_p, v_p, n, protected_kv, kv_ratio,
+                                                hg, S, rfa_bq, rfa_bk, /*group=*/64);
+        Value att4 = g.Call(kb.Get("attn_self"),
+                            {rt.counts, rt.live1, rt.route,
+                             g.Reshape(q_p, {hg, nq, rfa_bq, 128}),
+                             g.Reshape(k_p, {hg, rfa_nk, rfa_bk, 128}),
+                             g.Reshape(v_p, {hg, rfa_nk, rfa_bk, 128}),
+                             rt.kp, rt.vp, rt.bias})[0];
+        Value a = g.Reshape(g.Transpose(g.Reshape(att4, {hg, S, 128}), {1, 0, 2}), {S, hg * 128});
+        att = h0 == 0 ? a : g.Concatenate({att, a}, 1);
+      }
     } else {
       att = g.Call(kb.Get("attn_self"), {e_q, e_kv, n1, qk[0], qk[1], qkv})[0];
     }
