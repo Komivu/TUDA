@@ -1,7 +1,7 @@
 // Pairs of kernels with the same math: <case>__naive as one would first write
 // it, <case>__opt with one thing tuned by hand. The repeat loops only make the
-// kernels long enough to time; every round computes something new. run.py times both; the ratio is what libtpu
-// leaves on the table and what tuda-cc --kernel-opt should recover.
+// kernels long enough to time; every round computes something new. run.sh
+// compares both versions before and after device optimization.
 #include <tuda/tuda.h>
 using namespace tuda;
 constexpr int M = 256, N = 256, REP = 512;

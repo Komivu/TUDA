@@ -2,7 +2,7 @@
 #   qk_rmsnorm_rope: TUDA vs maxdiffusion's fused_rmsnorm_rope_pallas and XLA
 #   residual_adaln:  TUDA vs the same kernel in Pallas and XLA
 #   python3 bench_fused.py TUDA_DIR REF_DIR OUT.json
-import functools, glob, importlib.util, json, math, os, sys, time, traceback, types
+import functools, glob, importlib.util, json, os, sys, time, traceback
 import numpy as np
 import jax, jax.numpy as jnp
 from jax.experimental import pallas as pl

@@ -28,7 +28,6 @@ import sys
 import time
 import traceback
 
-import numpy as np
 import jax
 import jax.numpy as jnp
 from jax._src import compiler, xla_bridge

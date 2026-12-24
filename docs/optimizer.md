@@ -11,11 +11,6 @@ to 3 currently run the same passes on Mosaic IR before libtpu sees it. They targ
 the same output bytes as level 0. In the runtime, set
 `JitKernelSpec::compile_args = {"--kernel-opt", "2"}`.
 
-libtpu schedules instructions and allocates registers well, but it takes the
-structure of a kernel as given: on a v5e with libtpu 0.0.55 it does not move
-invariant code out of loops, unroll, peel, merge row loops or overlap blocking
-copies. These passes do.
-
 ## What it does
 
 | Pass | Rewrite |
@@ -26,11 +21,10 @@ copies. These passes do.
 | `--tuda-mosaic-tile-widen` | A loop over 8-row chunks becomes one pass over the whole tile. A loop that carries a tile larger than the vector register file runs over chunks that fit, or is unrolled |
 | `--tuda-mosaic-loop-opt` | Moves invariant code out of loops, splits loops where a condition on the loop variable changes (`if (r == 0)`), unswitches, unrolls |
 
-The optimizer legalizes operations for libtpu before and after these passes. At
-level 0, `--fast-math` enables only the preparation and peephole steps. The
-[full pipeline](conventions.md#optimizer-stage) also checks loop layouts at every
-level: libtpu can reject a loop when a tile starts with identical rows or columns
-and they first differ on a later iteration.
+The [full pipeline](conventions.md#optimizer-stage) also checks loop layouts at
+every level: libtpu can reject a loop when rows or columns stay identical for
+one iteration but diverge later. At level 0, `--fast-math` enables only
+preparation and peephole rewrites.
 
 ## Merging grid steps
 
@@ -54,27 +48,23 @@ dimension being merged a window must stay fixed or advance by one aligned block
 at a time. Parallel steps must not write a fixed window. To inspect the decision,
 compare `iteration_bounds` and `window_bounds` in `tuda-cc --emit mosaic` output.
 
-The optimizer budgets 16 MiB of VMEM by default. Set a different limit with
+The VMEM budget defaults to 16 MiB. Override it with
 `-Xpack --vmem-limit-bytes -Xpack BYTES`. The estimate includes window buffers,
-scratch and temporary tiles. A v5e core has 32 vector registers of 8 x 128
-32-bit words. Ordinary elementwise operations stream through them, but loop-carried
-tiles, rotations and concatenations at unaligned boundaries can need space for
-whole tiles. The optimizer limits widening and unrolling in such cases. Neither the VMEM
-estimate nor the speed prediction is exact. If libtpu reports a VMEM error or a
-kernel slows down, compare with `--merge-steps 1` and with level 0.
+scratch and temporary tiles. A v5e core has 32 vector registers of 8 × 128
+32-bit words. Rotations and unaligned concatenations can keep whole tiles live
+even after unrolling, unlike streaming elementwise operations.
+The optimizer limits widening and unrolling accordingly. If a kernel slows down
+or exceeds VMEM, compare with `--merge-steps 1` and with level 0.
 
 ## Results
 
-In a [separate test of 14 plain kernels](../test/tpu/plain/README.md), level 2
-helped most with loops (Mandelbrot, Jacobi and FIR). Most other kernels changed
-little. On a larger rotary embedding, merging all eight steps per head cut time
-from 3,197 to 1,679 µs versus level 2 with merging disabled. These v5e measurements
-predate the tighter VMEM checks.
+The [14-kernel v5e comparison](../test/tpu/plain/README.md) covers plain
+kernels, hand tuning, Pallas, XLA and the effect of grid merging. Those
+measurements predate the tighter VMEM checks.
 
-The following earlier v5e-1 measurements (libtpu 0.0.55, f32) predate step merging.
-Unlike the 14 plain kernels, these were written to exercise specific rewrites.
-"As written" is a first version and "hand-tuned" the same math restructured by
-hand ([naive.cpp](../test/tpu/optimizer/naive.cpp), operands of 32768 x 512).
+The earlier [microbenchmarks](../test/tpu/optimizer/naive.cpp) below predate
+grid merging and isolate specific rewrites (v5e-1, libtpu 0.0.55,
+`f32[32768,512]`). “As written” and “Hand-tuned” use level 0.
 
 | Kernel | As written | `--kernel-opt 2` | Hand-tuned |
 | --- | ---: | ---: | ---: |
@@ -118,15 +108,11 @@ outside the array: those values can change when grid steps are merged.
 
 - `test/tpu-opt/{opt_*,tile_*}.mlir`: every rewrite, and the look-alikes that must
   not be touched.
-- [`opt_fuzz.py`](../test/fuzz/README.md#the-optimizer) compiles random kernels at levels 0 and 2
-  and compares the outputs byte for byte, in the CPU simulator (which also checks
-  DMA use) and on a TPU. The rounding rule above came out of a TPU run; the simulator
-  computes with host arithmetic and cannot see it. For grid cases use
-  `gen --kind grid`; for VMEM stress cases use `gen --kind large --no-sim` and
-  run the generated pairs on a TPU. With libtpu installed, `tpu DIR --compile-only`
-  checks whether a v5e would compile both builds without allocating a TPU.
-- `test/tpu/optimizer/run.sh` times the benchmarks, `engine_kernels.sh` with
-  `compare.py` the engine's kernels, and `rebuild_difftest.py` rebuilds the Pallas
-  comparison at a given level for `tpu_validate.py`.
+- [Optimizer fuzzing](../test/fuzz/README.md#the-optimizer) checks output bytes in
+  the simulator and on a TPU. Offline v5e compilation catches VMEM rejections
+  but cannot test rounding or performance.
+- In `test/tpu/optimizer/`, run `run.sh` for the benchmarks, `pairs.py --time FILE.mlir...`
+  for individual modules, or `engine_kernels.sh` with `compare.py` for engine kernels.
+  `rebuild_difftest.py` rebuilds the Pallas comparison for `tpu_validate.py`.
 
 The performance of these passes on a v6e has not been measured.

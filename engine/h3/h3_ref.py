@@ -937,7 +937,6 @@ def routed_attention_np(
 ) -> np.ndarray:
   """Evaluate routed sparse FlashAttention + proxy summary softmax on CPU."""
   h, cap, d = q_h.shape
-  n = cap // block
   n_live = (int(live) + block - 1) // block
   scale = np.float32(1.0 / math.sqrt(d))
   out = np.zeros((h, cap, d), dtype=np.float32)
@@ -945,7 +944,7 @@ def routed_attention_np(
     for qi in range(n_live):
       cnt = int(counts[hi, qi])
       q_tile = q_h[hi, qi * block : (qi + 1) * block].astype(np.float32)
-      ks, vs, bs = [], [], []
+      ks, vs = [], []
       for s_i in range(cnt):
         ki = int(route[hi, qi, s_i])
         k_t = k_h[hi, ki * block : (ki + 1) * block].astype(np.float32)

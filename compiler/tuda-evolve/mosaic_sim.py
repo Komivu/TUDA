@@ -41,7 +41,6 @@ v5e that a rewrite can trip over (measured with libtpu 0.0.55):
     through a buffer, but not through a loop.
 """
 import argparse
-import math
 import os
 import re
 import subprocess
@@ -1305,7 +1304,7 @@ class Sim:
     out_specs: (dtype, shape); grid: optional explicit extents for dynamic dims;
     alias: {output: regular input} pairs that share one HBM buffer."""
     m = self.m
-    names, types = m.arg_names, m.arg_types
+    types = m.arg_types
     ng = len(m.grid)
     npf = m.n_prefetch
     nops = len(m.windows)

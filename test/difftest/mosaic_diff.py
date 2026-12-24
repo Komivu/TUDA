@@ -212,8 +212,6 @@ class Side:
       return {"magic": repr(bc[:4])}
     # magic, varint version, then NUL-terminated producer string.
     i = 4
-    version = 0
-    shift = 0
     # MLIR uses a prefix-varint; version fits in one byte for v0..v6.
     first = bc[i]
     version = first >> 1 if first & 1 else first

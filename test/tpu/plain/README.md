@@ -1,12 +1,11 @@
 # Plainly written kernels
 
-Does `--kernel-opt` help with kernels written without looking at the optimizer?
-Two Claude agents wrote the 14 plain kernels from one-line descriptions, the
-headers, examples and API docs. They saw some commit titles but not the optimizer,
-its tests or its documentation. The plain versions were frozen before timing.
-The tuned variants and some compiler improvements came **after** those first
-timings, so this is not a held-out benchmark. Some kernels still use explicit
-padding from before [smaller VMEM blocks](../../../docs/conventions.md) were supported.
+Two Claude agents wrote the 14 kernels from one-line descriptions, headers,
+examples and API docs, without reading the optimizer, its tests or docs. They
+saw some commit titles. The plain versions were frozen before timing; the
+tuned variants and some compiler improvements followed, so the results are
+not a held-out evaluation. Some kernels still pad inputs despite support for
+[smaller VMEM blocks](../../../docs/conventions.md#vmem-block-shapes).
 
 Run from the repository root with the [full compiler](../../../README.md#part-2--full-compiler-linux-x86-64)
 and JAX. Set `TUDA_CC` if `tuda-cc` is not in `build/compiler/tuda-cc/`. For the
@@ -25,8 +24,8 @@ levels 0 and 2 (`opt_bits_equal`).
 ## Results
 
 Both tables are from the 2026-12-24 development build on a TPU v5e-1 with
-libtpu 0.0.55, **before** tightening the VMEM checks for grid merging and tile
-widening. The compiler may now choose different blocks.
+libtpu 0.0.55, **before** tighter VMEM checks for merging, widening and
+unrolling. The compiler may now choose different blocks.
 
 The first table shows median µs per call over 11 rounds with the variants timed
 in shuffled order. “As written” and “Tuned” use level 0; “Tuned” builds

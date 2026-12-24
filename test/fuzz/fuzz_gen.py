@@ -398,7 +398,6 @@ def main(argv):
       if rec["status"] not in ("ok", "cpu_mismatch"):
         continue
       nm = rec["name"]
-      d = os.path.join(a.out, nm)
       ins = [f"{nm}/x{k}.npy" for k in range(rec["nin"])]
       for f in ins + [f"{nm}/o.npy", f"{nm}/stablehlo.mlir"]:
         t.add(os.path.join(a.out, f), arcname=f)

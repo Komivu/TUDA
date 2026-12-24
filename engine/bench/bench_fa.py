@@ -3,7 +3,6 @@
 # sglang-jax's multimodal flash attention, tokamax and plain XLA.
 #   python3 bench_fa.py TUDA_DIR REF_DIR OUT.json
 import importlib.util, json, math, os, sys, time, traceback, types
-import numpy as np
 import jax, jax.numpy as jnp
 from jax._src import compiler, xla_bridge
 from jax._src.interpreters import mlir as jmlir
@@ -169,7 +168,7 @@ for S in (4096, 4608):
           # The D x S variant is timed alone; it is transposed only for the check.
           record(name, shape, f"{bq}x{bkv}x{bkvc}", lambda f=f: f(q, k, v), want,
                  None if tout else (lambda o: jnp.swapaxes(o, -1, -2)))
-        except Exception as e:
+        except Exception:
           results.append(dict(impl=name, shape=shape, cfg=f"{bq}x{bkv}x{bkvc}", error=traceback.format_exc()[-400:])); print(results[-1])
   except Exception:
     print("maxdiffusion import failed", traceback.format_exc()[-600:])

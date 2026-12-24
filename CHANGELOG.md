@@ -4,21 +4,18 @@
 
 ### Compiler
 
-- `tuda-cc --kernel-opt 1..3` optimizes device code: software pipelining of blocking
-  copies, widening and strip-mining of tile loops, loop splitting, unswitching,
-  unrolling and invariant code motion. The default is level 0. Only `--fast-math`
-  allows rewrites that change rounding.
-- At levels 1–3 the compiler can merge adjacent grid steps to reduce overhead and
-  reuse data. `--merge-steps 1` keeps the original grid. See the
-  [optimizer](docs/optimizer.md) and [v5e comparison](test/tpu/plain/README.md).
-- `JitKernelSpec::compile_args` passes such options from the C++ JIT.
+- `tuda-cc --kernel-opt 1..3` enables [device optimization](docs/optimizer.md):
+  grid-step merging, DMA pipelining and loop rewrites. Level 0 remains the
+  default. Use `--merge-steps 1` to keep the original grid or `--fast-math` to
+  allow rounding changes. The C++ JIT accepts these flags through
+  `JitKernelSpec::compile_args`. See the [v5e comparison](test/tpu/plain/README.md).
 - A `double` constant in a kernel is rounded at compile time. Run-time `double`
   arithmetic is an error with a source line; libtpu used to reject the module.
 - `tuda_tune.py estimate` chooses a configuration by a cost model, without a TPU. The
   model is fitted to 2,036 measured v5e configurations. The JIT's `fast` mode now uses
   it; before, it ranked candidates by a formula that ignored the kernel.
-- `test/fuzz/opt_fuzz.py` compares optimized and unoptimized random kernels byte for
-  byte, in the simulator and on a TPU.
+- [Optimizer fuzzing](test/fuzz/README.md#the-optimizer) compares output bytes
+  in the simulator and on a TPU, or checks v5e compilation offline.
 
 ### Kernel programming
 
@@ -30,7 +27,7 @@
   [C++ subset](README.md#current-c-subset-limitations) lists what is missing.
 - VMEM blocks can span a whole array dimension smaller than a TPU tile, or
   a supported fraction of the tile's rows. `tuda-cc` checks the array shapes
-  when packing the kernel. See [the shape rules](docs/conventions.md).
+  when packing the kernel. See [the shape rules](docs/conventions.md#vmem-block-shapes).
 - `std::fmax` and `__builtin_elementwise_max` / `min` on floats compile for the
   TPU; before, libtpu rejected them.
 - `RemoteDma` binds the transfer endpoints and semaphores. Separate

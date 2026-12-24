@@ -27,7 +27,6 @@ import traceback
 
 import jax
 import jax.numpy as jnp
-import numpy as np
 from jax._src import compiler, xla_bridge
 from jax._src.interpreters import mlir as jmlir
 from jax._src.lib import _jax as xc

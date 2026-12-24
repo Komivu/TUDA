@@ -211,12 +211,10 @@ build/compiler/tuda-cc/tuda-cc examples/vector_add/vector_add_kernel.cpp \
 
 Repeat `-k NAME` to compile multiple kernels in one invocation; pass `--emit cir|mosaic|bytecode` to stop early.
 
-**Optimized device code (`--kernel-opt 2`)** — rewrites loops, overlaps blocking copies and
-merges grid steps into larger blocks. Add `--merge-steps 1` to keep the original grid.
-The default is level 0. Optimizations target byte-identical results unless you pass
-`--fast-math`. In a v5e [test of 14 plain kernels](test/tpu/plain/README.md), Mandelbrot
-ran 3.6 times faster at level 2, but most kernels saw little change. See
-[docs/optimizer.md](docs/optimizer.md) for the passes and their limits.
+**[Device optimization](docs/optimizer.md)** — `--kernel-opt 2` rewrites loops,
+overlaps blocking copies and merges grid steps. Level 0 is the default.
+Use `--merge-steps 1` to keep the grid or `--fast-math` to allow rounding changes.
+See [v5e benchmarks for 14 kernels](test/tpu/plain/README.md).
 
 **Multi-kernel StableHLO graphs (`tuda::runtime::Graph`)** — fuse sequences of TUDA kernels into one PJRT executable with intermediate tensors kept in HBM, buffer donation (`alias=0:0` / `g.Output(v, reuse)` -> `tf.aliasing_output`), and disk executable caching (`Client::CompileCached`):
 
@@ -302,7 +300,7 @@ paths.
   [Pallas IR comparisons](test/difftest/README.md) need the full compiler. They
   are run by hand, or with the manual job in the same workflow.
 - [TPU validation](test/tpu/README.md) compares the same wrapper and inputs
-  with each kernel body. The new harness distinguishes numerical equality
+  with each kernel body. The harness distinguishes numerical equality
   from byte identity. [Fuzz tests](test/fuzz/README.md) compare host C++
   against the interpreter and TPU, and optimized kernels against
   unoptimized ones; see the documented open cases.

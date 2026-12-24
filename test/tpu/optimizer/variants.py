@@ -3,27 +3,19 @@ variants of a group must give the same output bytes (else "(DIFF)" and exit
 code 1). Prints the median device-bound us per call, interleaved, and the
 compile time when it is above 0.5 s. NO_TIME=1 only compares; ROUNDS and LIMIT
 (seconds, then it stops between groups) tune the timing."""
-import glob, os, re, statistics, sys, time
-import jax, numpy as np
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from pairs import load, run, timed
+import glob, os, re, sys, time
+import numpy as np
+from pairs import inputs, interleaved, load, run
 
-DT = {"f32": np.float32, "bf16": jax.numpy.bfloat16, "i32": np.int32, "i8": np.int8}
 NO_TIME = os.environ.get("NO_TIME") == "1"
 ROUNDS = int(os.environ.get("ROUNDS", 7))
 LIMIT = float(os.environ.get("LIMIT", 170))
 
-def inputs(path, cache):
-    sig = re.search(r"func\.func public @main\((.*?)\)\s*->", open(path).read(), re.S).group(1)
-    out = []
-    for k, ty in enumerate(re.findall(r"tensor<([^>]*)>", sig)):
-        if (k, ty) not in cache:
-            *dims, dt = ty.split("x")
-            dims, rng = [int(d) for d in dims], np.random.default_rng(k)
-            x = rng.uniform(-0.9, 0.9, dims).astype(np.float32) if dt in ("f32", "bf16") else rng.integers(-100, 100, dims)
-            cache[k, ty] = jax.device_put(np.asarray(x).astype(DT[dt]), jax.devices()[0])
-        out.append(cache[k, ty])
-    return out
+def sample(rng, shape, dt):
+    if dt in ("f32", "bf16"):
+        return rng.uniform(-0.9, 0.9, shape).astype(np.float32)
+    return rng.integers(-100, 100, shape)
+
 
 def main():
     start, bad, count, groups = time.time(), 0, 0, {}
@@ -37,7 +29,7 @@ def main():
         cache, items, text = {}, [], {}
         for v, f in files:
             t = time.time()
-            try: items.append((v, load(f), inputs(f, cache)))
+            try: items.append((v, load(f), inputs(f, cache, sample)))
             except Exception as e:
                 text[v], bad = "ERROR " + " ".join(str(e).split())[:300], bad + 1
                 continue
@@ -48,13 +40,8 @@ def main():
             if o != outs[0]: text[v], bad = "(DIFF)" + text[v], bad + 1
         count += 1
         if not NO_TIME:
-            n, ts = {}, {v: [] for v, _, _ in items}
-            for v, e, b in items:
-                timed(e, b, 2)
-                n[v] = max(3, int(8000 / max(timed(e, b, 5), 1)))
-            for k in range(ROUNDS):
-                for v, e, b in items if k % 2 else items[::-1]: ts[v].append(timed(e, b, n[v]))
-            for v in ts: text[v] = f"{statistics.median(ts[v]):.0f}{text[v]}"
+            for v, us in interleaved(items, ROUNDS, 8000, warmup=2).items():
+                text[v] = f"{us:.0f}{text[v]}"
         if not NO_TIME or any("DIFF" in t or "ERROR" in t for t in text.values()):
             print(g, " ".join(f"{v}:{t}" for v, t in text.items()), flush=True)
     print(f"{count} groups, {bad} bad", flush=True)

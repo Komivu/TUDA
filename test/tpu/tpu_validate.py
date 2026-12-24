@@ -130,8 +130,8 @@ def make_inputs(variant, specs, seed=0):
 
 # --- the TUDA custom call ----------------------------------------------------
 def tuda_backend_config(path):
-  with jmlir.make_ir_context() as ctx:
-    module = ir.Module.parse(open(path).read())
+  with jmlir.make_ir_context(), open(path) as f:
+    module = ir.Module.parse(f.read())
     calls = _custom_calls(module)
     if len(calls) != 1:
       raise ValueError(f"{path}: {len(calls)} tpu_custom_calls")
@@ -288,7 +288,7 @@ def main(argv):
     variant, _, kname = k.partition(":")
     try:
       r = run_one(variant, kname or None, a.tuda, a.timing)
-    except Exception as e:
+    except Exception:
       r = {"variant": variant, "kernel": kname or variant,
            "harness_error": traceback.format_exc()[-2000:]}
     results.append(r)

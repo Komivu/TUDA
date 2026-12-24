@@ -33,35 +33,32 @@ The cases that found bugs are kept as lit tests in `test/tpu-opt/gotos.mlir`.
 
 ## The optimizer
 
-`opt_fuzz.py` checks `tuda-cc --kernel-opt`: it compiles random kernels at level 0
-and at `--level`, made of what the passes rewrite and of look-alikes that they must
-leave alone, and compares the output bytes.
+`opt_fuzz.py` compares level 0 with `--level` (default 2) on random kernels.
+By default it tests pairs whose Mosaic IR differs; `gen --all` includes
+unchanged pairs.
 
 ```sh
 python3 test/fuzz/opt_fuzz.py gen --out /tmp/f --count 300 --seed 0   # compile, simulate
 python3 test/fuzz/opt_fuzz.py tpu /tmp/f                              # the same pairs on a TPU
 ```
 
-`gen` runs both modules in `compiler/tuda-evolve/mosaic_sim.py`, which also reports
-a buffer used while a copy is in flight. The simulator computes with host
-arithmetic, so differences in rounding (a division folded at compile time) show
-only in `tpu`. CTest runs 60 seeds without a TPU (`tuda-cc.fuzz.optimizer`).
+`gen` checks output bytes and DMA hazards in `compiler/tuda-evolve/mosaic_sim.py`.
+Only execution on a TPU checks device rounding. CTest runs 60 general seeds
+(`tuda-cc.fuzz.optimizer`) and 40 grid cases (`tuda-cc.fuzz.merge_steps`,
+`gen --kind grid`) in the simulator.
 
-For the grid merger, use `gen --kind grid`. To stress VMEM, the `large` generator
-uses realistic window sizes with rotations and unaligned concatenations.
-For example, to check for new compiler rejections on an x86-64 Linux CPU
-with [the TPU dependencies](../tpu/requirements.txt):
+For VMEM stress tests, `--kind large` generates rotations and unaligned
+concatenations on realistic block sizes. On x86-64 Linux with
+[the TPU dependencies](../tpu/requirements.txt):
 
 ```sh
 python3 test/fuzz/opt_fuzz.py gen --out /tmp/large --kind large --no-sim --all --count 200
 JAX_PLATFORMS=cpu python3 test/fuzz/opt_fuzz.py tpu /tmp/large --compile-only
 ```
 
-`--compile-only` compiles for a single v5e using libtpu's offline compiler and
-writes `aot0.json`. It does not execute the kernels or check numerical results.
-`level0_rejected` means the baseline already failed; `rejected` means the
-optimized build failed where the baseline compiled. Without this flag, use
-a real TPU for the byte comparison.
+`--compile-only` targets a single v5e without executing the kernels. In
+`aot0.json`, `level0_rejected` means the baseline failed; `rejected` means
+only the optimized build failed. Omit this flag on a TPU to compare bytes.
 
 ## Open cases
 

@@ -67,8 +67,8 @@ Pinned upstreams (verified 2026-12-17):
   3. Block operands, one per input then per output:
      * `tuda::VmemRef<T, D...>` / `tuda::SmemRef<T, D...>`: a pipelined window
        (Pallas `BlockSpec(block_shape, index_map)`, memory space VMEM/SMEM).
-       `D...` is the *block* shape seen by the kernel (rank >= 2 for VMEM, the
-       last two dims (8k, 128k) as for a Tile).
+       `D...` is the *block* shape seen by the kernel. See
+       [VMEM block shapes](#vmem-block-shapes) for alignment and exceptions.
      * `tuda::AnyRef<T, D...>` / `tuda::HbmRef<T, D...>`: the whole array, left
        where it is (Pallas `BlockSpec(memory_space=pl.ANY)` / `pltpu.HBM`). `D...`
        is the full array shape; no window, reached only by DMA.
@@ -212,16 +212,8 @@ Pinned upstreams (verified 2026-12-17):
 * A vector `c ? 1 : 0` with `int32_t` elements lowers to `arith.extui` of the
   mask (Pallas `x.astype(jnp.int32)` of a bool), any other vector `?:` to
   `arith.select`. `tuda::Sem` is a regular semaphore
-  (`memref<!tpu.semaphore, #tpu.memory_space<semaphore_mem>>`). A block dim
-  may be smaller than the (8, 128) tile when it is all of the array's, as in
-  Pallas: `(64, 1)` blocks of a column, `(4, 8192)` of a 4-row table. The
-  second-to-last dim may also divide the sublane tile, if the rows fill whole
-  32-bit words: 1, 2 or 4 rows of f32, 2, 4 or 8 of bf16, 4, 8 or 16 of int8.
-  `tuda-cc` checks such a block against the `--operand` and `--result` types.
-  Where a block reaches past the end of its array, what a load returns for the
-  elements outside is undefined: mask them, as in Pallas. (Rows of an earlier step
-  were seen there, other ones at `--kernel-opt 2`.)
-  `matmul` also takes an f32 left operand with a bf16 right one (Pallas
+  (`memref<!tpu.semaphore, #tpu.memory_space<semaphore_mem>>`).
+* `matmul` also takes an f32 left operand with a bf16 right one (Pallas
   `jnp.dot(p, v)` with `p` f32), and M, K, N need not be multiples of 8/128.
 
 * `tuda::exp(x)`, `tuda::log(x)`, `tuda::sqrt(x)`, `tuda::tanh(x)`,
@@ -310,6 +302,20 @@ Pinned upstreams (verified 2026-12-17):
   * a `goto` into a `switch` case or into a `for` condition or step is an
     error.
 
+### VMEM block shapes
+
+A VMEM block has rank ≥ 2. Its last dimension is normally a multiple of 128;
+the row count (second-to-last dimension) is a multiple of 8 for 32-bit elements,
+16 for 16-bit, 32 for 8-bit and 64 for 4-bit. Two exceptions apply:
+
+* A smaller dimension can span the whole array dimension, as in a `(64, 1)`
+  block of a column or a `(4, 8192)` block of a four-row table.
+* Rows may divide the sublane tile if they fill whole 32-bit words:
+  1, 2 or 4 rows of f32; 2, 4 or 8 of bf16; 4, 8 or 16 of int8.
+
+`tuda-cc` checks the block against `--operand` and `--result`. Mask elements
+outside the array: loads there are undefined and can read data from earlier steps.
+
 ## 2. tpu-opt output (Mosaic module, matches Pallas)
 
 ```mlir
@@ -369,13 +375,11 @@ the one given to `tuda-pack`) adds passes between CIR-to-Mosaic conversion and
   `tuda-mosaic-legalize`. With `fast-math` at level 0 the list ends at peephole.
 * Merging grid steps changes `iteration_bounds`, the block argument types,
   `window_params` and the corresponding index maps, not the full-array types
-  of the custom call. See [the optimizer](optimizer.md) for the merge policy.
-  New buffers are `memref.alloca` in VMEM, new semaphores `tpu.sem_alloc`.
-* Without `fast-math` a pass keeps every output bit *on the TPU*. Folding a division
-  or a math function of constants breaks that, because host and TPU round them
-  differently; `OptUtil.h` has the check that the loop passes use.
-* A pass gives up on what it does not know (an op with unknown effects, an offset
-  that is not affine). It must not fail.
+  of the custom call. New buffers are `memref.alloca` in VMEM, new semaphores
+  `tpu.sem_alloc`.
+* Passes skip rewrites they cannot prove safe. Without `fast-math`, this includes
+  preserving output bits on the TPU for well-defined kernels. See
+  [optimizer rules and limits](optimizer.md).
 
 ## 3. Serialization (`mosaic-serde`) and the custom call
 

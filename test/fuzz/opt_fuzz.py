@@ -769,7 +769,7 @@ class DmaGen(Gen):
     head = f"for (int {iv} = {lo}; {iv} < {end}; {iv} += {step}) {{"
     if known and self.p(0.06):
       head = f"for (int {iv} = {lo + (trips - 1) * step}; {iv} >= {lo}; {iv} -= {step}) {{"
-    saved, nlocals = [], len(self.locals)
+    saved = []
     if most and self.p(0.25) and not self.d3 and not self.tiled:   # an offset that is carried
       d = r.choice([1, 1, -1, 2])
       if (most - 1) * abs(d) < self.g:
