@@ -203,6 +203,31 @@ add_test(NAME tuda-cc.error.no_result
 set_tests_properties(tuda-cc.error.no_result PROPERTIES
   PASS_REGULAR_EXPRESSION "give the full-array types of the custom call with --operand / --result")
 
+# Blocks smaller than a tile: fine when they are all of the array's dimension, or
+# rows that divide the tile's (4 of 8 rows of t).
+set(_narrow ${PROJECT_SOURCE_DIR}/test/frontend/narrow_blocks.cpp --operand f32[512,256])
+add_test(NAME tuda-cc.narrow_blocks
+  COMMAND tuda-cc ${_narrow} --operand s32[512,1] --operand f32[4,256] --result f32[512,1]
+          -o ${CMAKE_CURRENT_BINARY_DIR}/narrow.mlir)
+add_test(NAME tuda-cc.narrow_blocks.divisor
+  COMMAND tuda-cc ${_narrow} --operand s32[512,1] --operand f32[8,256] --result f32[512,1]
+          -o ${CMAKE_CURRENT_BINARY_DIR}/narrow_divisor.mlir)
+add_test(NAME tuda-cc.error.narrow_blocks
+  COMMAND tuda-cc ${_narrow} --operand s32[512,64] --operand f32[4,256] --result f32[512,1]
+          --kernel-opt 2 -o ${CMAKE_CURRENT_BINARY_DIR}/unused.mlir)
+set_tests_properties(tuda-cc.error.narrow_blocks PROPERTIES
+  PASS_REGULAR_EXPRESSION "last dimension of the block of 'label' is 1 and that of its array 64")
+
+set(_rows ${PROJECT_SOURCE_DIR}/test/frontend/narrow_rows.cpp)
+add_test(NAME tuda-cc.narrow_blocks.one_row
+  COMMAND tuda-cc ${_rows} -k copy_row --operand f32[32,256] --result f32[32,256]
+          -o ${CMAKE_CURRENT_BINARY_DIR}/one_row.mlir)
+add_test(NAME tuda-cc.error.narrow_blocks.partial_word
+  COMMAND tuda-cc ${_rows} -k copy_pair --operand s8[2,32,256] --result s8[2,32,256]
+          -o ${CMAKE_CURRENT_BINARY_DIR}/partial_word.mlir)
+set_tests_properties(tuda-cc.error.narrow_blocks.partial_word PROPERTIES
+  PASS_REGULAR_EXPRESSION "second-to-last dimension of the block of 'x' is 2 and that of its array 32")
+
 # Single-file nvcc-style TPU C++ compilation, separate --host linking,
 # --tune-db shorthand, and relocatable SDK `tuda-cc` execution.
 add_test(NAME tuda-cc.hello_tpu.single_file
@@ -297,6 +322,12 @@ if(Python3_FOUND)
               --out ${CMAKE_CURRENT_BINARY_DIR}/fuzz_opt --count 60 --seed 0 --jobs 4
               --tuda-cc $<TARGET_FILE:tuda-cc>)
     set_tests_properties(tuda-cc.fuzz.optimizer PROPERTIES TIMEOUT 600)
+    add_test(NAME tuda-cc.fuzz.merge_steps
+      COMMAND ${CMAKE_COMMAND} -E env TUDA_TPU_OPT=$<TARGET_FILE:tpu-opt>
+              ${_tuda_np_python} ${PROJECT_SOURCE_DIR}/test/fuzz/opt_fuzz.py gen
+              --out ${CMAKE_CURRENT_BINARY_DIR}/fuzz_grid --count 40 --seed 0 --jobs 4
+              --kind grid --tuda-cc $<TARGET_FILE:tuda-cc>)
+    set_tests_properties(tuda-cc.fuzz.merge_steps PROPERTIES TIMEOUT 600)
     # The C++ subset (test/frontend/cxx): every kernel built by tuda-cc and by
     # the host Clang gives the same bytes in the simulator, and what is not
     # supported is reported with the expected message. Then random kernels over

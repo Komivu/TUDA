@@ -946,9 +946,19 @@ class Sim:
     if n in ("arith.bitcast", "tpu.bitcast"):
       if self.cost_mode and isvec(vals[0]):
         return put(Sym(out.shape, out.dtype))
-      if "bf16" in (op.ins[0].dtype, out.dtype) or "f16" in (op.ins[0].dtype, out.dtype):
+      src = op.ins[0].dtype
+      # bf16 is stored in the high half of a float32. LoopStarts uses these
+      # vector bitcasts in pairs; do not round or canonicalize the payload.
+      if src == "bf16" and out.dtype == "i16" and out.kind == "vector":
+        u = np.asarray(vals[0], np.float32).view(np.uint32)
+        r = (u >> 16).astype(np.uint16).view(np.int16)
+      elif src == "i16" and out.dtype == "bf16" and out.kind == "vector":
+        u = np.asarray(vals[0], np.int16).view(np.uint16)
+        r = (u.astype(np.uint32) << 16).view(np.float32)
+      elif "bf16" in (src, out.dtype) or "f16" in (src, out.dtype):
         raise Unsupported(f"{n} of a 16-bit float")
-      r = np.asarray(vals[0], NP[op.ins[0].dtype]).view(NP[out.dtype])
+      else:
+        r = np.asarray(vals[0], NP[src]).view(NP[out.dtype])
       return put(r.reshape(out.shape).copy() if out.kind == "vector" else self.fixv(r, out))
     if n == "vector.extract" and out.kind == "scalar":
       if self.cost_mode:

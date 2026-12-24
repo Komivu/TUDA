@@ -211,7 +211,12 @@ build/compiler/tuda-cc/tuda-cc examples/vector_add/vector_add_kernel.cpp \
 
 Repeat `-k NAME` to compile multiple kernels in one invocation; pass `--emit cir|mosaic|bytecode` to stop early.
 
-**Optimized device code (`--kernel-opt 2`)** — rewrites structure that libtpu takes as given: row loops, invariant code, tiles carried through loops, blocking copies. Every output bit stays the same; `--fast-math` also allows rewrites that change rounding. On a v5e, five kernels written in a plain first version for this test ran 1.3 to 4.8 times faster, level with hand-tuned versions. Kernels that are already tuned, such as the engine's, gain next to nothing. Level 0 is the default. See [docs/optimizer.md](docs/optimizer.md).
+**Optimized device code (`--kernel-opt 2`)** — rewrites loops, overlaps blocking copies and
+merges grid steps into larger blocks. Add `--merge-steps 1` to keep the original grid.
+The default is level 0. Optimizations target byte-identical results unless you pass
+`--fast-math`. In a v5e [test of 14 plain kernels](test/tpu/plain/README.md), Mandelbrot
+ran 3.6 times faster at level 2, but most kernels saw little change. See
+[docs/optimizer.md](docs/optimizer.md) for the passes and their limits.
 
 **Multi-kernel StableHLO graphs (`tuda::runtime::Graph`)** — fuse sequences of TUDA kernels into one PJRT executable with intermediate tensors kept in HBM, buffer donation (`alias=0:0` / `g.Output(v, reuse)` -> `tf.aliasing_output`), and disk executable caching (`Client::CompileCached`):
 

@@ -650,6 +650,8 @@ struct MosaicCanonicalizeAndVerifyPass
         return signalPassFailure();
     if (legalized && failed(canonicalize()))
       return signalPassFailure();
+    for (auto f : module.getOps<func::FuncOp>())
+      fixLoopStarts(f);
     if (i1AsI32) {
       widenWhileI1(module);
       widenIfI1(module);
@@ -719,20 +721,18 @@ struct MosaicCanonicalizeAndVerifyPass
         unsigned bits = mt.getElementTypeBitWidth();
         int64_t sub = sublaneTile(bits);
         ArrayRef<int64_t> s = mt.getShape();
-        // A second-minor dim of 1 is a one-row block, which Pallas allows
-        // when it equals the array's dim (e.g. splash attention's (1, 1, 128)
-        // logsumexp rows); the array shape is not visible here. In a block of
-        // rank >= 3 a divisor of the sublane tile is accepted too (ragged
-        // paged attention's (16, 8, 128) bf16 q blocks), as the frontend does.
-        int64_t rows = s[s.size() - 2];
-        bool fewRows = rows == 1 || (mt.getRank() >= 3 && rows > 0 &&
-                                     rows < sub && sub % rows == 0);
-        if (s.back() % 128 != 0 || (!fewRows && rows % sub != 0)) {
+        // Less than a tile is fine when it is all of the array's dim, which
+        // is not visible here: tuda-cc checks it.
+        int64_t rows = s[s.size() - 2], cols = s.back();
+        if ((cols > 128 && cols % 128) || (rows > sub && rows % sub)) {
+          auto grid = f->getAttrOfType<DenseI64ArrayAttr>("iteration_bounds");
           f.emitError("VMEM block ")
-              << mt << " (operand " << arg.getArgNumber()
+              << mt << " (kernel parameter "
+              << arg.getArgNumber() + 1 - (grid ? grid.size() : 0)
               << ") violates the TPU tiling: last dim must be a multiple of "
                  "128 and second-minor a multiple of "
-              << sub << " for " << bits << "-bit elements";
+              << sub << " for " << bits
+              << "-bit elements, or less when it is all of the array's";
           return signalPassFailure();
         }
       }

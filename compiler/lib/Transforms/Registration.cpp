@@ -44,6 +44,10 @@ struct TudaToMosaicOptions : PassPipelineOptions<TudaToMosaicOptions> {
       *this, "fast-math",
       llvm::cl::desc("Also allow rewrites that change rounding"),
       llvm::cl::init(false)};
+  Option<int64_t> mergeSteps{
+      *this, "merge-steps",
+      llvm::cl::desc("Grid steps to merge into one (0: as many as pay)"),
+      llvm::cl::init(0)};
   Option<int64_t> vmemLimitBytes{
       *this, "vmem-limit-bytes",
       llvm::cl::desc("VMEM the kernel may use, as given to tuda-pack"),
@@ -61,9 +65,12 @@ void addMosaicOptimizationPasses(OpPassManager &pm,
   pm.addPass(createMosaicPeepholePass(options.fastMath));
   if (options.level <= 0)
     return;
+  pm.addPass(createMosaicMergeStepsPass(options.mergeSteps, options.vmemLimitBytes));
   pm.addPass(createMosaicAsyncDmaPass(options.vmemLimitBytes));
-  pm.addPass(createMosaicTileWidenPass(options.fastMath));
+  pm.addPass(createMosaicTileWidenPass(options.fastMath, options.vmemLimitBytes));
   pm.addPass(createMosaicLoopOptPass(options.vmemLimitBytes, options.fastMath));
+  // The rewrites above may leave what libtpu does not compile.
+  pm.addPass(createMosaicLegalizePass());
 }
 
 void buildTudaToMosaicPipeline(OpPassManager &pm,
@@ -98,6 +105,7 @@ void registerTudaPasses() {
   registerPass([] { return createMosaicPeepholePass(); });
   registerPass([] { return createMosaicLoopOptPass(); });
   registerPass([] { return createMosaicTileWidenPass(); });
+  registerPass([] { return createMosaicMergeStepsPass(); });
   registerPass([] { return createMosaicAsyncDmaPass(); });
   registerPass([] { return createMosaicCanonicalizeAndVerifyPass(); });
   registerPass([] {
@@ -113,7 +121,7 @@ void registerTudaPasses() {
                     std::vector<std::string>(o.kernel.begin(), o.kernel.end()),
                     o.i1AsI32,
                     OptimizeOptions{o.optLevel, o.fastMath,
-                                    o.vmemLimitBytes}});
+                                    o.vmemLimitBytes, o.mergeSteps}});
       });
 #ifdef TUDA_HAVE_MOSAIC
   tpu::registerMosaicSerdePass();

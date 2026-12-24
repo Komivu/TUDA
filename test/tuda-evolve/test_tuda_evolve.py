@@ -182,6 +182,22 @@ class Simulator(unittest.TestCase):
     dims = dict(GM_M=512, GM_K=1024, GM_N=768)
     return L.sim_check(tgt, path, dims, params)
 
+  def test_bf16_bitcast(self):
+    from types import SimpleNamespace
+    import mosaic_sim as sim
+    # All payloads, including signaling NaNs and subnormals.
+    bits = np.arange(65536, dtype=np.uint16).reshape(256, 256)
+    ops = sim.parse("""
+      %b = "tpu.bitcast"(%i) : (vector<256x256xi16>) -> vector<256x256xbf16>
+      %r = "tpu.bitcast"(%b) : (vector<256x256xbf16>) -> vector<256x256xi16>
+    """)
+    vm = sim.Sim(SimpleNamespace(grid=()))
+    vm.env["%i"] = bits.view(np.int16)
+    for op in ops:
+      vm.step(op)
+    np.testing.assert_array_equal(vm.env["%b"].view(np.uint32), bits.astype(np.uint32) << 16)
+    np.testing.assert_array_equal(vm.env["%r"], vm.env["%i"])
+
   def test_seed_passes(self):
     seed = open(SEED).read()
     for p in (PIPE, dict(GM_BM=128, GM_BN=256, GM_KC=512, GM_NBUF=0),

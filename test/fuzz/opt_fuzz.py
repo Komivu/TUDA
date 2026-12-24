@@ -2,7 +2,7 @@
 """Fuzzes the device-code optimizer (tuda-cc --kernel-opt).
 
   opt_fuzz.py gen --out DIR --count N --seed S [--level 2]
-  opt_fuzz.py tpu DIR
+  opt_fuzz.py tpu DIR [--compile-only]
 
 Each case is a random kernel made of what the optimizer rewrites, and of the
 look-alikes it must leave alone: loops over row chunks (gaps, overlaps, offsets
@@ -14,7 +14,9 @@ conditional, nested, with offsets of every kind). 'gen' compiles it at level 0
 and at --level. When the two Mosaic modules differ, both run in the CPU simulator
 (compiler/tuda-evolve/mosaic_sim.py in tpu mode, which also checks DMA use) and
 must give the same bytes. 'tpu' runs those pairs on the TPU and compares bytes
-again; with --time it also reports kernels that got slower.
+again; with --time it also reports kernels that got slower. --compile-only
+checks for new libtpu rejections on a v5e target without a TPU; it does not
+execute any kernel or compare results.
 Level 0 is the reference, so this finds bugs of the optimizer only; fuzz_gen.py
 checks the lowering itself against the host compiler.
 """
@@ -263,6 +265,17 @@ class Gen:
       t = self.name()
       body.append(f"auto {t} = K({rows}, {iv});")
       vs.append(t)
+    if self.p(0.12) and not self.wide:   # by an amount that only the loop knows
+      t = self.name()
+      body.append(f"auto {t} = roll<{r.randint(0, 1)}>({r.choice(vs)}, {r.choice([f'({iv} & 7)', f'({iv} * 3 & 15)'])});")
+      vs.append(t)
+    acc = None
+    if depth == 0 and not self.wide and self.p(0.3):   # a sum, product or maximum from a constant
+      acc = self.name("a")
+      op = r.choice(["{0} + {1}", "{0} + {1}", "{1} + {0}", "{0} - {1}", "{0} * {1}"] +
+                    ([] if self.dt in INTS else ["maximum({0}, {1})", "minimum({1}, {0})"]))
+      e = r.choice(vs) if self.p(0.5) else self.expr(vs, rows)
+      body.append(f"{acc} = {op.format(acc, e)};")
     if self.p(0.1):   # reads its operand or the constant it starts from
       t = r.choice(tiles)
       op = r.choice(["{} + {}", "{} - {}", "{} * {}", "{} / {}", "maximum({}, {})", "minimum({}, {})"])
@@ -291,9 +304,11 @@ class Gen:
       body += self.row_loop(bufs, bufs, rows, 0)
     if self.p(0.12):
       body.append(f"if ({self.cond(iv, lo, lo + trip * step, step)}) {r.choice(['break', 'continue'])};")
+    pre = [f"{s}auto {acc} = K({rows}, {self.start()});"] if acc else []
+    post = [f"{s}{tiles[0]} = {tiles[0]} - {acc};"] if acc else []
     if self.p(0.12):
-      return [f"{s}int {iv} = {lo};", f"{s}while ({iv} < {lo + trip * step}) {{",
-              f"{s}  {iv} += {step};"] + [f"{s}  {b}" for b in body] + [s + "}"]
+      return pre + [f"{s}int {iv} = {lo};", f"{s}while ({iv} < {lo + trip * step}) {{",
+                    f"{s}  {iv} += {step};"] + [f"{s}  {b}" for b in body] + [s + "}"] + post
     hi = lo + trip * step
     head = f"for (int {iv} = {lo}; {iv} < {hi}; {iv} += {step}) {{"
     if self.p(0.12):   # a bound that only the TPU knows
@@ -302,7 +317,7 @@ class Gen:
       head = f"for (int {iv} = {hi - step}; {iv} >= {lo}; {iv} -= {step}) {{"
     elif self.p(0.08) and lo >= 0:
       head = f"for (unsigned {iv} = {lo}; {iv} < {hi}u; {iv} += {step}) {{"
-    return [s + head] + [f"{s}  {b}" for b in body] + [s + "}"]
+    return pre + [s + head] + [f"{s}  {b}" for b in body] + [s + "}"] + post
 
   def unaligned(self, rows, ind):
     """A loop that carries rows which start in the middle of a register."""
@@ -378,10 +393,163 @@ class Gen:
     return src, [ty, ty], [ty] + ([("f32", ty[1])] if mm else [])
 
   def kernel(self, kind=None):
+    if kind == "grid":
+      return GridGen(self.seed).kernel()
+    if kind == "large":
+      return LargeGen(self.seed).kernel()
     if self.p(0.35) and kind != "window" or kind == "dma":
       return DmaGen(self.seed).kernel()
     src, ins, outs = self.windowed()
     return dict(src=src, ins=ins, outs=outs, alias=False, same=False, kind="window")
+
+
+class GridGen(Gen):
+  """Kernels with a grid of one to three dimensions and index maps of every
+  kind, compiled with --merge-steps: maps that allow it and that do not, sums
+  over an inner dimension, scratch that lives on from step to step."""
+
+  def index_map(self, g, dims, free):
+    """Coefficients of the grid indices for each index of a block of rank 2 or 3,
+    using all of 'dims'; 'free': any function that is not negative."""
+    r, rank = self.r, self.r.choice([2, 2, 3])
+    at = [[[0] * len(g), 0] for _ in range(rank)]
+    size = [1] * rank
+    for d in reversed(dims) if self.p(0.75) else r.sample(dims, len(dims)):
+      k = r.choice([rank - 2, rank - 2, rank - 2, 0, rank - 1])
+      at[k][0][d] = size[k]
+      size[k] *= g[d]
+    if free:
+      k = r.randrange(rank)
+      if self.p(0.15):
+        at[k][0] = [2 * c for c in at[k][0]]
+      if self.p(0.3):
+        at[k][1] = r.choice([1, 2, 4])
+      if self.p(0.1):
+        at[k][0][r.randrange(len(g))] += 1
+    return at
+
+  def window(self, name, at, g, rows):
+    """(parameter, its index map function, array shape)."""
+    atoms, code = [], []
+    for c, k in at:
+      code.append(" + ".join([f"{'ijk'[d]} * {v}" if v > 1 else "ijk"[d] for d, v in enumerate(c) if v] +
+                             ([str(k)] if k or not any(c) else [])))
+      atoms.append(sum(map(bool, c)) + bool(k) <= 1 and max(c) <= 1)
+    fn = ""
+    if not all(atoms) or self.p(0.3):
+      args = ", ".join(f"int {'ijk'[d]}" for d in range(len(g)))
+      fn = f"TUDA_INDEX_MAP BlockIndex<{len(at)}> {name}_at({args}) {{ return BlockIndex<{len(at)}>{{{', '.join(code)}}}; }}\n"
+      code = [f"&{name}_at"]
+    lead = "1, " if len(at) == 3 else ""
+    size = [sum(v * (e - 1) for v, e in zip(c, g)) + k + 1 for c, k in at]
+    shape = tuple(s * b for s, b in zip(size, ([1] if lead else []) + [rows, self.n]))
+    return f"Window<VmemRef<E, {lead}{rows}, N>, {', '.join(code)}> {name}", fn, shape
+
+  def kernel(self):
+    r = self.r
+    while True:
+      g = [r.choice([1, 2, 3, 4, 4, 6, 8]) for _ in range(r.choice([1, 2, 2, 3]))]
+      if 2 <= np.prod(g) <= 32:
+        break
+    par = [self.p(0.5) for _ in g]
+    rows = self.sub * r.choice([1, 1, 2, 4])
+    # Results are sums over the trailing dimensions that their map leaves out.
+    inner = len(g)
+    while inner > 0 and not par[inner - 1] and self.p(0.5):
+      inner -= 1
+    outs = ["o"] + ["o2"] * self.p(0.3)
+    ins = ["x", "y"]
+    win = {}
+    for o in outs:
+      win[o] = self.window(o, self.index_map(g, list(range(inner)), False), g, rows)
+    for x in ins:
+      dims = [d for d in range(len(g)) if self.p(0.7)]
+      win[x] = self.window(x, self.index_map(g, dims, True), g, rows)
+    if self.p(0.4):   # read what is written, block by block
+      win["x"] = (win["o"][0][:-1] + "x", win["o"][1], win["o"][2])
+    hbm = self.p(0.3)
+    steps = int(np.prod(g))
+    pid = "0"
+    for d, e in enumerate(g):
+      pid = f"({pid} * {e} + program_id<{d}>())"
+    keep = not any(par) and self.p(0.4)   # s0 lives on
+    first = " && ".join(f"program_id<{d}>() == 0" for d in range(inner, len(g))) or "true"
+    b = [f"  int pid = {pid};", "  T x_ = load(x), y_ = load(y);",
+         f"  T v0 = x_, v1 = {'K(%d, pid)' % rows if self.p(0.5) else 'y_'};",
+         f"  {'if (pid == 0) ' if keep else ''}store(s0, y_);", "  store(s1, x_);"]
+    if hbm:
+      b.append(f"  sync_copy(slice<{rows}, N>(z, pid * {rows}{r.choice(['', '', f' + {self.sub}'])}, 0), s1);")
+    for _ in range(r.randint(0, 2)):
+      if self.p(0.5):
+        b += self.count_loop(["v0", "v1"], ["s0", "s1"], rows, 1, 1, ["x_", "y_"])
+      else:
+        b.append(f"  store(s{r.randint(0, 1)}, {self.expr(['v0', 'v1', 'load(s0)', 'load(s1)', 'x_'], rows)});")
+    for o in outs:
+      e = self.expr(["v0", "v1", "x_", "y_", "load(s0)", "load(s1)"], rows, 3)
+      if inner < len(g):
+        b.append(f"  if ({first}) store({o}, K({rows}, {self.start()}));")
+        e = f"load({o}) + {e}" if not self.wide else f"astype<E>(WIDE(load({o})) + WIDE({e}))"
+      b.append(f"  store({o}, {e});")
+    order = ins + ["z"] * hbm + outs
+    decl = [f"AnyRef<E, {(steps + 1) * rows}, N> z" if w == "z" else win[w][0] for w in order]
+    src = PRELUDE % dict(cpp=self.cpp, n=self.n) + f"using B = VmemRef<E, {rows}, N>;\nusing T = Tile<E, {rows}, N>;\n"
+    src += "".join(dict.fromkeys(win[w][1] for w in ins + outs))
+    src += (f'TUDA_KERNEL("grid={"x".join(map(str, g))}", '
+            f'"semantics={",".join("parallel" if p else "arbitrary" for p in par)}", "scratch=2")\n'
+            f"void fuzz({', '.join(decl + ['B s0', 'B s1'])}) {{\n" + "\n".join(b) + "\n}\n")
+    shapes = [((steps + 1) * rows, self.n) if w == "z" else win[w][2] for w in order]
+    k = len(ins) + hbm
+    return dict(src=src, ins=[(self.dt, s) for s in shapes[:k]], outs=[(self.dt, s) for s in shapes[k:]],
+                alias=False, same=False, kind="grid",
+                args=["--merge-steps", str(r.choice([2, 2, 3, 4, 6, 8, 16, 64]))])
+
+
+class LargeGen(Gen):
+  """Kernels with the blocks, grids and operand counts of real ones: the
+  optimizer chooses how many steps to merge, close to what fits in VMEM. They
+  are full of tiles that libtpu keeps whole (rotations, unaligned pieces)."""
+
+  def kernel(self):
+    r = self.r
+    if self.wide:
+      self.dt, self.wide = "f32", False
+      self.cpp, self.sub = ELEM[self.dt]
+    self.n = n = r.choice([256, 512, 512, 1024, 1024, 2048, 4096])
+    rows = r.choice([k for k in (16, 32, 64, 128, 256) if k * n <= 1 << 18])
+    grid = (1 << r.choice([22, 23, 24])) // (rows * n)
+    ins = [f"x{k}" for k in range(r.choice([1, 1, 2, 2, 3, 5]))]
+    x = lambda: r.choice(ins) + "_"
+    b = [f"  T {v}_ = load({v});" for v in ins] + ["  T v = x0_;"]
+    c = lambda: f"K({rows}, {r.choice(CONSTS[self.dt])})"
+    scratch = self.p(0.3)
+    for _ in range(r.randint(1, 3)):
+      k, t, y = r.random(), r.choice([4, 7, 8, 12, 16, 24]), x()
+      if k < 0.3:     # a filter
+        zero = self.p(0.5) and self.dt != "bf16"
+        tap = f"(iota<{rows}, N, 1>() >= t ? roll<1>({y}, t) : K({rows}, 0))" if zero else f"roll<1>({y}, t)"
+        b.append(f"  for (int t = 1; t < {t}; ++t) v = v + {tap} * {c()};")
+      elif k < 0.4:   # products with later elements
+        b.append(f"  for (int t = 1; t < {t}; ++t) v = v + {y} * roll<{r.randint(0, 1)}>({y}, t);")
+      elif k < 0.55:  # neighbours, once or in sweeps that carry the tile
+        s = f"(roll<0>(v, 1) + roll<0>(v, {rows - 1}) + roll<1>(v, 1) + roll<1>(v, N - 1)) * {c()}"
+        b.append(f"  v = {s};" if self.p(0.5) else f"  for (int t = 0; t < {r.choice([2, 4, 8])}; ++t) v = {s} + {y};")
+      elif k < 0.65:  # a shift by one lane, made of two pieces
+        b.append(f"  v = v + concatenate<1, {rows}, N>(extract<0, 1, {rows}, N - 1>({y}), extract<0, 0, {rows}, 1>({y}));")
+      elif k < 0.75:  # rows one register at a time
+        b.append(f"  store(s0, v);\n  for (int q = 0; q < {rows}; q += {self.sub}) store<{self.sub}, N>(s0, "
+                 f"load<{self.sub}, N>(s0, q, 0) + roll<1>(load<{self.sub}, N>({y[:-1]}, q, 0), {r.randint(1, 9)}), q, 0);\n  v = load(s0);")
+        scratch = True
+      elif k < 0.85:
+        b.append(f"  v = v * broadcast<{rows}, N, {rows}, 1>(reduce_max<1, {rows}, N>({y}));")
+      else:
+        b.append(f"  v = {self.expr(['v', x(), x()], rows, 3)};")
+    outs = ["o"] + ["o2"] * self.p(0.25)
+    b += ["  store(o, v);"] + [f"  store(o2, v - {x()});"] * (len(outs) - 1)
+    src = PRELUDE % dict(cpp=self.cpp, n=n) + f"using B = VmemRef<E, {rows}, N>;\nusing W = Window<B, i, 0>;\nusing T = Tile<E, {rows}, N>;\n"
+    src += (f'TUDA_KERNEL("grid={grid}", "semantics=parallel"{", " + chr(34) + "scratch=1" + chr(34) if scratch else ""})\n'
+            f"void fuzz({', '.join(['W ' + v for v in ins + outs] + ['B s0'] * scratch)}) {{\n" + "\n".join(b) + "\n}\n")
+    ty = (self.dt, (grid * rows, n))
+    return dict(src=src, ins=[ty] * len(ins), outs=[ty] * len(outs), alias=False, same=False, kind="large")
 
 
 class DmaGen(Gen):
@@ -865,7 +1033,7 @@ def one(seed, out, cc, level, extra, sim, run_all, kind=None):
   base, err = compile_level(cc, d, 0, ins, outs, [])
   if err:
     return dict(rec, status="level0_error", error=err)
-  opt, err = compile_level(cc, d, level, ins, outs, extra)
+  opt, err = compile_level(cc, d, level, ins, outs, rec.get("args", []) + extra)
   if err:
     return dict(rec, status="compile_error", error=err)
   if open(base).read() == open(opt).read() and not run_all:
@@ -926,41 +1094,82 @@ def slower(pairs, bufs, base, opt):
   return [round(b, 1), round(o, 1)]
 
 
+def v5e_compiler():
+  """libtpu offline compilation; no PJRT device allocation or execution."""
+  from jax.experimental import topologies
+  from jax._src import compiler
+  from jax._src.interpreters import mlir
+  from jax._src.lib import _jax
+  from jax._src.lib.mlir import ir
+  devices = topologies.get_topology_desc("v5e=1x1", platform="tpu").devices
+  device_list = _jax.DeviceList(tuple(devices))
+
+  def compile_file(path):
+    opts = compiler.get_compile_options(num_replicas=1, num_partitions=1)
+    with mlir.make_ir_context(), open(path) as f:
+      devices[0].client.compile(ir.Module.parse(f.read()), device_list, opts)
+
+  return compile_file
+
+
 def tpu(a):
-  sys.path.insert(0, os.path.join(ROOT, "test/tpu/optimizer"))
-  import jax
-  import pairs
-  dev = jax.devices()[0]
+  if a.compile_only:
+    compile_file = v5e_compiler()
+  else:
+    sys.path.insert(0, os.path.join(ROOT, "test/tpu/optimizer"))
+    import jax
+    import pairs
+    dev = jax.devices()[0]
+    if dev.platform != "tpu":
+      sys.exit("No TPU selected; use --compile-only for an offline compiler check.")
   recs = [r for r in json.load(open(os.path.join(a.dir, "gen.json")))
           if r["status"] in ("changed", "sim_mismatch", "sim_error") and (not a.seeds or r["seed"] in a.seeds)]
   shard, shards = (int(x) for x in a.shard.split("/"))
   out = []
   for r in recs[shard::shards]:
     d = os.path.join(a.dir, f"o{r['seed']}")
-    bufs = [jax.device_put(x.astype(jax.numpy.bfloat16) if t[0] == "bf16" else x, dev)
-            for x, t in zip(operands(r), r["ins"])]
-    if r["same"]:
-      bufs[first_array(r) + 1] = bufs[first_array(r)]
     rec = dict(seed=r["seed"], kind=r["kind"])
+    files = [os.path.join(d, f"l{level}.stablehlo.mlir") for level in (0, a.level)]
+    if not all(os.path.isfile(p) for p in files):
+      sys.exit(f"Missing level 0 or level {a.level} build in {d}")
+    if not a.compile_only:
+      bufs = [jax.device_put(x.astype(jax.numpy.bfloat16) if t[0] == "bf16" else x, dev)
+              for x, t in zip(operands(r), r["ins"])]
+      if r["same"]:
+        bufs[first_array(r) + 1] = bufs[first_array(r)]
     try:
-      base = [np.asarray(o) for o in pairs.run(pairs.load(os.path.join(d, "l0.stablehlo.mlir")), bufs)]
+      if a.compile_only:
+        compile_file(files[0])
+      else:
+        base_exe = pairs.load(files[0])
+        base = [np.asarray(o) for o in pairs.run(base_exe, bufs)]
     except Exception as e:  # noqa: BLE001
       out.append(dict(rec, status="level0_rejected", error=str(e)[:300]))
       continue
     try:
-      got = [np.asarray(o) for o in pairs.run(pairs.load(os.path.join(d, f"l{a.level}.stablehlo.mlir")), bufs)]
-      diff = [int((x.reshape(-1).view(np.uint8) != y.reshape(-1).view(np.uint8)).sum()) for x, y in zip(base, got)]
-      rec.update(status="equal" if not any(diff) else "mismatch", bytes=diff)
-      if a.time and not any(diff):
-        rec["us"] = slower(pairs, bufs, *(pairs.load(os.path.join(d, f"l{l}.stablehlo.mlir")) for l in (0, a.level)))
-        if rec["us"]:
-          rec["status"] = "slower"
+      if a.compile_only:
+        compile_file(files[1])
+        rec.update(status="compiled")
+      else:
+        opt_exe = pairs.load(files[1])
+        got = [np.asarray(o) for o in pairs.run(opt_exe, bufs)]
+        if len(base) != len(got) or any(x.shape != y.shape or x.dtype != y.dtype for x, y in zip(base, got)):
+          raise ValueError("different output count, shape or dtype")
+        diff = [int((x.reshape(-1).view(np.uint8) != y.reshape(-1).view(np.uint8)).sum()) for x, y in zip(base, got)]
+        rec.update(status="equal" if not any(diff) else "mismatch", bytes=diff)
+        if a.time and not any(diff):
+          rec["us"] = slower(pairs, bufs, base_exe, opt_exe)
+          if rec["us"]:
+            rec["status"] = "slower"
     except Exception as e:  # noqa: BLE001
       rec.update(status="rejected", error=str(e)[:300])
-    if rec["status"] != "equal":
+    if rec["status"] not in ("equal", "compiled"):
       print(json.dumps(rec), flush=True)
     out.append(rec)
-  json.dump(out, open(os.path.join(a.dir, f"tpu{shard}.json"), "w"), indent=1)
+  prefix = "aot" if a.compile_only else "tpu"
+  json.dump(out, open(os.path.join(a.dir, f"{prefix}{shard}.json"), "w"), indent=1)
+  if out and all(r["status"] == "level0_rejected" for r in out):
+    sys.exit(f"All level 0 cases rejected: {out[0]['error']}")
   print(json.dumps(collections.Counter(r["status"] for r in out)))
   sys.exit(any(r["status"] in ("mismatch", "rejected", "slower") for r in out))
 
@@ -974,7 +1183,8 @@ def main(argv):
   g.add_argument("--seed", type=int, default=0)
   g.add_argument("--level", type=int, default=2)
   g.add_argument("--jobs", type=int, default=os.cpu_count())
-  g.add_argument("--kind", choices=["window", "dma"], help="only such kernels")
+  g.add_argument("--kind", choices=["window", "dma", "grid", "large"],
+                 help="only such kernels; grid: merged grid steps; large: real block sizes (use --no-sim)")
   g.add_argument("--no-sim", action="store_true")
   g.add_argument("--all", action="store_true",
                  help="also simulate and keep cases the optimizer did not change")
@@ -985,7 +1195,9 @@ def main(argv):
   t.add_argument("--level", type=int, default=2)
   t.add_argument("--seeds", type=int, nargs="*")
   t.add_argument("--shard", default="0/1", help="run every N-th kernel, from the K-th: K/N")
-  t.add_argument("--time", action="store_true", help="also report kernels that got slower")
+  mode = t.add_mutually_exclusive_group()
+  mode.add_argument("--compile-only", action="store_true", help="offline v5e compilation with libtpu, no execution")
+  mode.add_argument("--time", action="store_true", help="also report kernels that got slower")
   a = ap.parse_args(argv)
   (gen if a.cmd == "gen" else tpu)(a)
 

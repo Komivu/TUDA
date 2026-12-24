@@ -97,6 +97,33 @@ struct DivBySqrt : OpRewritePattern<arith::DivFOp> {
   }
 };
 
+// Fast-math: a / (x * sqrt(x)) -> a * r * r * r with r = rsqrt(x), the
+// inverse square law of a force along a distance vector.
+struct DivByCubedRoot : OpRewritePattern<arith::DivFOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(arith::DivFOp op,
+                                PatternRewriter &rw) const override {
+    auto vt = dyn_cast<VectorType>(op.getType());
+    auto product = op.getRhs().getDefiningOp<arith::MulFOp>();
+    if (!vt || !product || !product->hasOneUse() ||
+        !(vt.getElementType().isF32() || vt.getElementType().isBF16()))
+      return failure();
+    Value x = product.getLhs();
+    auto root = product.getRhs().getDefiningOp<math::SqrtOp>();
+    if (!root || root.getOperand() != x) {
+      x = product.getRhs();
+      root = product.getLhs().getDefiningOp<math::SqrtOp>();
+    }
+    if (!root || root.getOperand() != x || !root->hasOneUse())
+      return failure();
+    Value r = math::RsqrtOp::create(rw, op.getLoc(), x);
+    Value v = arith::MulFOp::create(rw, op.getLoc(), op.getLhs(), r);
+    v = arith::MulFOp::create(rw, op.getLoc(), v, r);
+    rw.replaceOpWithNewOp<arith::MulFOp>(op, v, r);
+    return success();
+  }
+};
+
 // Fast-math: x / y in a loop that y does not change in: one reciprocal in
 // front of the loop. (On a v5e with libtpu 0.0.55 this gives the bits of
 // x / y, but only because of how libtpu divides.)
@@ -158,7 +185,7 @@ struct MosaicPeepholePass : PassWrapper<MosaicPeepholePass, OperationPass<Module
       });
     patterns.add<DivByConstant>(ctx, fastMath, keep);
     if (fastMath)
-      patterns.add<DivBySqrt, DivByInvariant>(ctx);
+      patterns.add<DivBySqrt, DivByCubedRoot, DivByInvariant>(ctx);
     if (failed(applyPatternsGreedily(getOperation(), std::move(patterns))))
       signalPassFailure();
   }

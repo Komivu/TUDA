@@ -4,14 +4,16 @@
 
 using namespace tuda;
 
-#if defined(TUDA_NEG_BLOCK_8x100_F32)
-void f(VmemRef<float, 8, 100>) {}  // a definition completes the type
-#elif defined(TUDA_NEG_BLOCK_4x128_F32)
-void f(VmemRef<float, 4, 128>) {}  // a definition completes the type
-#elif defined(TUDA_NEG_BLOCK_8x128_BF16)
-void f(VmemRef<bf16, 8, 128>) {}  // a definition completes the type
-#elif defined(TUDA_NEG_BLOCK_16x128_I8)
-void f(VmemRef<std::int8_t, 16, 128>) {}  // a definition completes the type
+#if defined(TUDA_NEG_BLOCK_8x200_F32)
+void f(VmemRef<float, 8, 200>) {}  // a definition completes the type
+#elif defined(TUDA_NEG_BLOCK_12x128_F32)
+void f(VmemRef<float, 12, 128>) {}  // a definition completes the type
+#elif defined(TUDA_NEG_BLOCK_24x128_BF16)
+void f(VmemRef<bf16, 24, 128>) {}  // a definition completes the type
+#elif defined(TUDA_NEG_BLOCK_48x128_I8)
+void f(VmemRef<std::int8_t, 48, 128>) {}  // a definition completes the type
+#elif defined(TUDA_NEG_WINDOW_BLOCK)
+void f(Window<VmemRef<float, 8, 200>, i, 0>) {}  // as in a kernel's parameters
 #elif defined(TUDA_NEG_ELEMENT_TYPE)
 void f(VmemRef<double, 8, 128>) {}  // a definition completes the type
 #elif defined(TUDA_NEG_BLOCK_TOO_LARGE)

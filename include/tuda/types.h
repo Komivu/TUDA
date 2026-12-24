@@ -138,11 +138,12 @@ template <class T, int M, int N> struct check_block {
                 "tuda::float4_e2m1fn");
   static_assert(M > 0 && N > 0, "TUDA: block dimensions must be positive");
   static_assert(N % hw::kLanes == 0,
-                "TUDA: block last dimension must be a multiple of 128 (lanes)");
+                "TUDA: block last dimension must be a multiple of 128 (lanes), "
+                "or less when it is all of the array's");
   static_assert(M % sublane_tile_v<T> == 0,
                 "TUDA: block second-to-last dimension must be a multiple of 8 "
                 "for 32-bit, 16 for 16-bit, 32 for 8-bit, 64 for 4-bit types "
-                "(sublane packing)");
+                "(sublane packing), or less when it is all of the array's");
   static_assert(static_cast<long long>(M) * N * sizeof(T) <= hw::kMaxBlockBytes,
                 "TUDA: block exceeds TUDA_MAX_BLOCK_BYTES (VMEM budget)");
   static constexpr bool ok = true;
@@ -228,26 +229,19 @@ template <int D0, int... D> struct nth_dim<0, D0, D...> {
 };
 
 // Shape rules of a VMEM block: rank >= 2, (8,128)-tileable last two dims.
-// A block of one row (second-to-last dim 1) is also accepted: Pallas allows a
-// block dim that equals the array's, and splash attention's (1, 1, 128)
-// logsumexp rows rely on it. TUDA cannot see the array shape; Mosaic checks
-// that the array's dim is 1 too.
-// In a block of rank >= 3 the second-to-last dim may also be any divisor of
-// the sublane tile (ragged paged attention's (16, 8, 128) bf16 q blocks, whose
-// 8 is the whole array's dim, and its (.., 4, 128) kv page buffers); Mosaic
-// then picks a smaller memref tiling. Rank-2 blocks keep the full rule.
+// As in Pallas, one of them may also be smaller than a tile when it is all of
+// the array's: (64, 1) blocks of a column, (4, 8192) of a 4-row table, (512, 64)
+// of rotary embeddings; rows may also divide the tile's. The array shape is not
+// known here: tuda-cc checks the block against the --operand and --result types.
 template <class T, int... D> struct check_vmem_ref {
   static constexpr int rank = sizeof...(D);
   static_assert(rank >= 2,
                 "TUDA: VmemRef needs at least two dimensions (rows, lanes)");
   static constexpr int rows_ = nth_dim<(rank >= 2 ? rank - 2 : 0), D..., 1, 1>::value;
-  static constexpr bool few_rows_ =
-      rows_ == 1 ||
-      (rank >= 3 && rows_ > 0 && rows_ < sublane_tile_v<T> &&
-       sublane_tile_v<T> % rows_ == 0);
-  static constexpr bool ok =
-      check_block<T, few_rows_ ? sublane_tile_v<T> : rows_,
-                  nth_dim<(rank >= 2 ? rank - 1 : 0), D..., 1, 1>::value>::ok;
+  static constexpr int cols_ = nth_dim<(rank >= 2 ? rank - 1 : 0), D..., 1, 1>::value;
+  static constexpr bool ok = check_block<
+      T, (rows_ > 0 && rows_ < sublane_tile_v<T>) ? sublane_tile_v<T> : rows_,
+      (cols_ > 0 && cols_ < hw::kLanes) ? hw::kLanes : cols_>::ok;
   static_assert(dims_positive<D...>, "TUDA: VmemRef dimensions must be positive");
   static_assert(dims_product<D...> * sizeof(T) <= hw::kMaxBlockBytes,
                 "TUDA: VmemRef exceeds TUDA_MAX_BLOCK_BYTES (VMEM budget)");
@@ -554,6 +548,7 @@ template <int Rank, auto... Index> constexpr bool window_fn_rank_ok() {
 } // namespace detail
 
 template <class Ref, auto... Index> struct Window {
+  static_assert(sizeof(Ref) > 0, "");  // the shape rules of the block
   static_assert(detail::ref_traits<Ref>::is_ref &&
                     (detail::ref_traits<Ref>::space == 0 ||
                      detail::ref_traits<Ref>::space == 1),

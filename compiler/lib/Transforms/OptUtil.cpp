@@ -80,6 +80,40 @@ Value storedMemref(Operation *op) {
   return {};
 }
 
+bool keepsTileWhole(Operation *op) {
+#ifdef TUDA_HAVE_MOSAIC
+  if (isa<tpu::DynamicRotateOp>(op))
+    return true;
+  auto unaligned = [](Type t) {
+    auto vt = dyn_cast<VectorType>(t);
+    return vt && vt.getRank() && vt.getShape().back() % 128;
+  };
+  return isa<tpu::ConcatenateOp>(op) &&
+         llvm::any_of(op->getOperandTypes(), unaligned);
+#else
+  return false;
+#endif
+}
+
+bool dependsOnCarriedTile(Operation *op, scf::ForOp loop) {
+  SmallVector<Value> work(op->getOperands());
+  llvm::DenseSet<Value> seen;
+  while (!work.empty()) {
+    Value v = work.pop_back_val();
+    if (!seen.insert(v).second)
+      continue;
+    if (auto a = dyn_cast<BlockArgument>(v)) {
+      if (a.getOwner() == loop.getBody() && a != loop.getInductionVar() &&
+          isa<VectorType>(a.getType()))
+        return true;
+    } else if (Operation *def = v.getDefiningOp();
+               loop->isProperAncestor(def) && !def->getNumRegions()) {
+      llvm::append_range(work, def->getOperands());
+    }
+  }
+  return false;
+}
+
 namespace {
 
 // The value a plain store writes.
@@ -163,9 +197,31 @@ bool computesFloats(Operation *op) {
   });
 }
 
+// The constant that all elements of a float tile are, if a value that only the
+// TPU finds out can stand for it: c + 0.0, which has the bits of c.
+std::optional<APFloat> hideableSplat(Value v) {
+  DenseElementsAttr a;
+  if (!isa<VectorType>(v.getType()) || !matchPattern(v, m_Constant(&a)) ||
+      !a.isSplat() || !(a.getElementType().isF32() || a.getElementType().isBF16()))
+    return std::nullopt;
+  APFloat c = a.getSplatValue<APFloat>();
+  if (c.isNaN() || c.isDenormal() || c.isNegZero())
+    return std::nullopt;
+  return c;
+}
+
+// The index of the grid step, or null.
+Value gridIndex(func::FuncOp f) {
+  auto grid = f->getAttrOfType<DenseI64ArrayAttr>("iteration_bounds");
+  if (!grid || grid.empty() || !f.getArgument(0).getType().isInteger(32))
+    return {};
+  return f.getArgument(0);
+}
+
 struct Guard {
   func::FuncOp func;
   scf::ForOp loop; // null when only loads move
+  bool hidden = false; // hideStarts(loop) comes first
   Iterations iterations = Iterations::Alone;
   Value decided;
   llvm::SmallPtrSet<Operation *, 8> movedLoads;
@@ -283,6 +339,8 @@ private:
            llvm::zip(f.getRegionIterArgs(), f.getInitArgs(), f.getYieldedValues(),
                      f.getResults())) {
         uint8_t i = kinds(init), n = kinds(next);
+        if (f == loop && hidden && hideableSplat(init))
+          i = 0;
         if (open)
           add(arg, i);
         if (join)
@@ -521,13 +579,50 @@ llvm::DenseSet<Value> storedConstants(func::FuncOp func) {
   return values;
 }
 
-bool mayChangeFloats(scf::ForOp loop, Iterations iterations, Value decided) {
+bool mayChangeFloats(scf::ForOp loop, Iterations iterations, Value decided,
+                     bool hidden) {
   Guard g;
+  g.hidden = hidden;
   g.func = loop->getParentOfType<func::FuncOp>();
   g.loop = loop;
   g.iterations = iterations;
   g.decided = decided;
   return g.mayChange();
+}
+
+bool canHideStarts(scf::ForOp loop) {
+  return gridIndex(loop->getParentOfType<func::FuncOp>()) &&
+         llvm::any_of(loop.getInitArgs(),
+                      [](Value v) { return hideableSplat(v).has_value(); });
+}
+
+void hideStarts(scf::ForOp loop) {
+  OpBuilder b(loop);
+  Location loc = loop.getLoc();
+  Type f32 = b.getF32Type();
+  // 0 for every grid index. libtpu knows that an index is not negative, and
+  // finds index < 0 and min(index, 0), but not this one (0.0.55, v5e).
+  Value zero = arith::SIToFPOp::create(
+      b, loc, f32,
+      arith::ShRSIOp::create(
+          b, loc, gridIndex(loop->getParentOfType<func::FuncOp>()),
+          arith::ConstantOp::create(b, loc, b.getI32IntegerAttr(31))));
+  for (OpOperand &init : loop.getInitArgsMutable()) {
+    std::optional<APFloat> c = hideableSplat(init.get());
+    if (!c)
+      continue;
+    Value v = zero;
+    if (!c->isZero()) {
+      bool lost;
+      c->convert(APFloat::IEEEsingle(), APFloat::rmNearestTiesToEven, &lost);
+      v = arith::AddFOp::create(
+          b, loc, arith::ConstantOp::create(b, loc, b.getFloatAttr(f32, *c)), v);
+    }
+    auto t = cast<VectorType>(init.get().getType());
+    if (!t.getElementType().isF32())
+      v = arith::TruncFOp::create(b, loc, t.getElementType(), v);
+    init.set(vector::BroadcastOp::create(b, loc, t, v));
+  }
 }
 
 bool mayChangeFloats(func::FuncOp func, ArrayRef<Operation *> movedLoads) {

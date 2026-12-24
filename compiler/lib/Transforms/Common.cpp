@@ -419,7 +419,15 @@ std::optional<IntrinsicInfo> getIntrinsic(cir::FuncOp callee) {
   IntrinsicInfo info;
   info.name = *name;
   info.kind = kindFromName(*name);
-  info.templateInts = mangledTemplateInts(sym, *name);
+  // row_sum_col is annotated tpu_op:row_sum: take the name in the symbol.
+  StringRef own = *name;
+  if (size_t p = sym.find("6intrin"); p != StringRef::npos) {
+    StringRef rest = sym.drop_front(p + 7);
+    size_t len;
+    if (!rest.consumeInteger(10, len) && len <= rest.size())
+      own = rest.take_front(len);
+  }
+  info.templateInts = mangledTemplateInts(sym, own);
   info.annotationArgs = annotArgs;
   return info;
 }

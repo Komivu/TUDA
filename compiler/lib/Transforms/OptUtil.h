@@ -4,6 +4,7 @@
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/SCF/IR/SCF.h"
+#include "mlir/IR/BuiltinTypes.h"
 #include "llvm/ADT/DenseSet.h"
 
 namespace tuda {
@@ -15,6 +16,26 @@ bool mayAlias(mlir::Value rootA, mlir::Value rootB);
 // The memref that a plain load reads or a plain store writes, or null.
 mlir::Value loadedMemref(mlir::Operation *op);
 mlir::Value storedMemref(mlir::Operation *op);
+
+// VMEM a buffer takes, padded to whole tiles.
+int64_t vmemBytes(mlir::MemRefType type);
+// The most bytes of whole tiles that libtpu may have to keep on its stack in
+// VMEM while it runs the block.
+int64_t tileStackBytes(mlir::Block &block);
+
+// Leave room for libtpu's own allocations.
+inline constexpr int64_t kVmemReserveBytes = 2 << 20;
+// Above this many registers wider rotations cost more VMEM but run no faster.
+inline constexpr int64_t kWholeTileRegisters = 32;
+
+// Whether libtpu keeps the resulting tile in one piece, in registers or VMEM,
+// instead of computing it register by register along with what uses it: one that
+// is rotated or put together from pieces that do not start at a register.
+bool keepsTileWhole(mlir::Operation *op);
+
+// Independent rotations may be scheduled all at once after unrolling.
+bool dependsOnCarriedTile(mlir::Operation *op, mlir::scf::ForOp loop);
+bool unrolledTilesFit(mlir::scf::ForOp loop, int64_t copies, int64_t limit);
 
 // What becomes of the iterations of a loop.
 enum class Iterations {
@@ -31,8 +52,15 @@ enum class Iterations {
 // max(x, x) ... become x, denormals, -0 and NaN payloads included.
 //
 // For splitting, unrolling or unswitching (on the condition decided) a loop:
+// `hidden`: after hideStarts(loop).
 bool mayChangeFloats(mlir::scf::ForOp loop, Iterations iterations,
-                     mlir::Value decided = {});
+                     mlir::Value decided = {}, bool hidden = false);
+// Replaces float constants that a loop starts from (the 0 of a sum) by equal
+// values that neither MLIR nor libtpu can fold, so that straight-line code
+// computes the first iteration as the loop does. Possible in a kernel with a
+// grid and for all constants but -0, denormals and NaNs.
+bool canHideStarts(mlir::scf::ForOp loop);
+void hideStarts(mlir::scf::ForOp loop);
 // For moving loads out of the loops they are in.
 bool mayChangeFloats(mlir::func::FuncOp func,
                      llvm::ArrayRef<mlir::Operation *> movedLoads);

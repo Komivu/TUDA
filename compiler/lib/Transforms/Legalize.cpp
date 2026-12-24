@@ -36,6 +36,10 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/Support/Threading.h"
 
+#ifdef TUDA_HAVE_MOSAIC
+#include "xla/mosaic/dialect/tpu/tpu_dialect.h"
+#endif
+
 using namespace mlir;
 
 namespace tuda {
@@ -64,10 +68,19 @@ bool allowsNarrowInts(Operation *op) {
              arith::FPToSIOp, arith::FPToUIOp, scf::ForOp>(op);
 }
 
+// min and max of i8 and i16 tiles. MLIR makes them of i32 ones between
+// conversions; a v5e has none.
+bool isNarrowMinMax(Operation *op) {
+  return isa<arith::MinSIOp, arith::MaxSIOp, arith::MinUIOp, arith::MaxUIOp>(op) &&
+         isa<VectorType>(op->getResult(0).getType()) &&
+         getElementTypeOrSelf(op->getResult(0)).getIntOrFloatBitWidth() < 32;
+}
+
 // Operations libtpu has no lowering for; the scalar-only ones exist on
 // vectors.
 bool needsExpansion(Operation *op) {
-  if (isa<arith::MaxNumFOp, arith::MinNumFOp, math::CopySignOp>(op))
+  if (isa<arith::MaxNumFOp, arith::MinNumFOp, math::CopySignOp>(op) ||
+      isNarrowMinMax(op))
     return true;
   return isa<math::TruncOp, math::PowFOp, math::CtPopOp,
              math::CountTrailingZerosOp>(op) &&
@@ -262,6 +275,22 @@ Value constantOf(OpBuilder &b, Location loc, Type t, TypedAttr scalar) {
     return arith::ConstantOp::create(b, loc, DenseElementsAttr::get(vt, scalar));
   return arith::ConstantOp::create(b, loc, scalar);
 }
+
+// a < b ? a : b, compared as i32.
+template <class Op, arith::CmpIPredicate Pred, class Ext>
+struct ExpandNarrowMinMax : OpRewritePattern<Op> {
+  using OpRewritePattern<Op>::OpRewritePattern;
+  LogicalResult matchAndRewrite(Op op, PatternRewriter &rw) const override {
+    if (!isNarrowMinMax(op))
+      return failure();
+    auto wide = cast<VectorType>(op.getType()).clone(rw.getI32Type());
+    Value a = Ext::create(rw, op.getLoc(), wide, op.getLhs());
+    Value b = Ext::create(rw, op.getLoc(), wide, op.getRhs());
+    Value first = arith::CmpIOp::create(rw, op.getLoc(), Pred, a, b);
+    rw.replaceOpWithNewOp<arith::SelectOp>(op, first, op.getLhs(), op.getRhs());
+    return success();
+  }
+};
 
 struct ExpandCopySign : OpRewritePattern<math::CopySignOp> {
   using OpRewritePattern::OpRewritePattern;
@@ -985,11 +1014,16 @@ struct LegalizePass
   }
   void getDependentDialects(DialectRegistry &registry) const override {
     registry.insert<arith::ArithDialect, math::MathDialect, scf::SCFDialect>();
+#ifdef TUDA_HAVE_MOSAIC
+    registry.insert<tpu::TPUDialect>(); // for fixLoopStarts
+#endif
   }
   void runOnOperation() override {
     for (func::FuncOp f : getOperation().getOps<func::FuncOp>())
       if (failed(legalizeForTpu(f)))
         return signalPassFailure();
+      else
+        fixLoopStarts(f);
   }
 };
 
@@ -1013,6 +1047,10 @@ LogicalResult legalizeForTpu(func::FuncOp f, bool *changed) {
                NarrowFToI<arith::FPToUIOp>,
                ExpandMaxNum<arith::MaxNumFOp, arith::CmpFPredicate::OGE>,
                ExpandMaxNum<arith::MinNumFOp, arith::CmpFPredicate::OLE>,
+               ExpandNarrowMinMax<arith::MinSIOp, arith::CmpIPredicate::slt, arith::ExtSIOp>,
+               ExpandNarrowMinMax<arith::MaxSIOp, arith::CmpIPredicate::sgt, arith::ExtSIOp>,
+               ExpandNarrowMinMax<arith::MinUIOp, arith::CmpIPredicate::ult, arith::ExtUIOp>,
+               ExpandNarrowMinMax<arith::MaxUIOp, arith::CmpIPredicate::ugt, arith::ExtUIOp>,
                ExpandCopySign, ExpandTrunc, ExpandPow, ExpandCtPop, ExpandCtz>(
       ctx);
   for (RegisteredOperationName name : ctx->getRegisteredOperations())

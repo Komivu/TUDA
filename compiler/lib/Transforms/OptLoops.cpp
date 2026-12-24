@@ -666,7 +666,26 @@ bool unswitch(scf::ForOp loop, bool exact, int64_t &budget) {
 // 3. Unrolling
 //===----------------------------------------------------------------------===//
 
-bool unroll(scf::ForOp loop, bool exact, int64_t &budget) {
+// Two rotations of a wide tile by different run-time amounts in one iteration
+// take libtpu twice as long as the same two in two iterations (64 x 4096 f32,
+// 1.6 to 2 times, v5e). By constants, as after unrolling all of a loop, they
+// are cheaper than in the loop.
+bool rotatesWideTiles(scf::ForOp loop) {
+#ifdef TUDA_HAVE_MOSAIC
+  return loop.getBody()
+      ->walk([](tpu::DynamicRotateOp op) {
+        return vregs(op->getResults()) >= 128 &&
+                       !matchPattern(op.getAmount(), m_Constant())
+                   ? WalkResult::interrupt()
+                   : WalkResult::advance();
+      })
+      .wasInterrupted();
+#else
+  return false;
+#endif
+}
+
+bool unroll(scf::ForOp loop, bool exact, int64_t &budget, int64_t vmemLimit) {
   std::optional<Counted> c = getCounted(loop);
   if (!c || c->trip < 2)
     return false;
@@ -680,8 +699,8 @@ bool unroll(scf::ForOp loop, bool exact, int64_t &budget) {
     return false;
   // Else a loop has to remain, also for the iterations left over.
   bool straight = !exact || !mayChangeFloats(loop, Iterations::Straight);
-  if (!straight && mayChangeFloats(loop, Iterations::Copies))
-    return false;
+  bool hide = !straight && canHideStarts(loop) &&
+              !mayChangeFloats(loop, Iterations::Straight, {}, /*hidden=*/true);
   int64_t size = std::max<int64_t>(codeSize(*loop.getBody()), 1);
 
   // Conditions with a short period (r % 2 == 0) become constants.
@@ -709,9 +728,13 @@ bool unroll(scf::ForOp loop, bool exact, int64_t &budget) {
                                                   : kMaxPlainUnrolledSize,
       budget);
   int64_t copies;
-  if (straight && c->trip <= kMaxFullTrip && c->trip * size <= limit) {
+  if ((straight || hide) && c->trip <= kMaxFullTrip && c->trip * size <= limit) {
     copies = c->trip;
+    straight = true;
   } else {
+    if ((!straight && mayChangeFloats(loop, Iterations::Copies)) ||
+        rotatesWideTiles(loop))
+      return false;
     int64_t most = std::min({kMaxCopies, straight ? c->trip : c->trip / 2, limit / size});
     if (most < period) {
       period = 1;
@@ -733,6 +756,12 @@ bool unroll(scf::ForOp loop, bool exact, int64_t &budget) {
     if (!copies)
       return false;
   }
+#ifdef TUDA_HAVE_MOSAIC
+  if (!unrolledTilesFit(loop, copies, vmemLimit))
+    return false;
+#endif
+  if (hide && copies == c->trip)
+    hideStarts(loop);
   budget -= copies * size;
   auto known = [&](int64_t first) {
     return [&conds, first](int64_t k) {
@@ -838,7 +867,7 @@ struct MosaicLoopOptPass : PassWrapper<MosaicLoopOptPass, OperationPass<ModuleOp
       f.walk<WalkOrder::PostOrder>([&](scf::ForOp l) { loops.push_back(l); });
       for (scf::ForOp l : loops)
         if (unrollLoops && !analyzeMemory(l).other)
-          unroll(l, !fastMath, budget[f]);
+          unroll(l, !fastMath, budget[f], vmemLimit);
     }
     if (failed(cleanUp()))
       return signalPassFailure();

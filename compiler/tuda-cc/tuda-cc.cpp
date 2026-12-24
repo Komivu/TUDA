@@ -99,6 +99,9 @@ when --link / --emit exe / --host is passed.
   --kernel-opt N        optimize the device code: 0 (default) keeps the lowering
                         that matches Pallas, 1 and up rewrite it without
                         changing any output bit (docs/optimizer.md)
+  --merge-steps N       with --kernel-opt: let one grid step do the work of up
+                        to N, on larger blocks, as far as VMEM allows
+                        (default 0: as many as pay; 1: keep the grid)
   --fast-math           also allow device rewrites that change rounding
   --i1-as-i32           carry i1 loop flags (break, return, goto) and scf.if
                         results as i32; needed only for libtpu < 0.0.55,
@@ -409,6 +412,63 @@ struct Tensor {
   std::string dtype;
   std::vector<int64_t> dims;
 };
+
+// What libtpu 0.0.55 takes for blocks smaller than the (8, 128) tile, measured
+// on a v5e at rank 2 and 3: all of the array's dimension, or rows that divide the
+// tile's and fill whole 32-bit words (1, 2, 4 of f32; 2, 4, 8 of bf16; 4, 8, 16
+// of s8). tpu-opt does not know the arrays. Only the dimension at fault is
+// quoted: merged grid steps may have made the others larger than in the source.
+void CheckNarrowBlocks(const std::string& mosaic, const KernelInfo& k,
+                       std::vector<Tensor> arrays, const std::vector<Tensor>& results,
+                       const std::vector<std::string>& params) {
+  arrays.insert(arrays.end(), results.begin(), results.end());
+  size_t f = mosaic.find("func.func @" + k.name + "(");
+  std::string line = mosaic.substr(f, mosaic.find('\n', f) - f);
+  size_t args_end = line.find(") attributes");
+  // The memrefs of the parameters: prefetched ones, blocks, scratch buffers.
+  std::vector<std::string> refs;
+  for (size_t p = 0; (p = line.find("memref<", p)) != std::string::npos && p < args_end;) {
+    size_t e = line.find(": ", p);  // of the next parameter
+    refs.push_back(line.substr(p + 7, std::min(e, args_end) - p - 7));
+    p = std::min(e, args_end);
+  }
+  int64_t blocks = int64_t(refs.size()) - k.prefetch - k.scratch;
+  if (blocks <= 0 || int64_t(arrays.size()) < blocks) return;
+  for (int64_t b = 0; b < blocks; ++b) {
+    const std::string& ref = refs[k.prefetch + b];
+    const Tensor& a = arrays[arrays.size() - blocks + b];
+    if (ref.find("memory_space<vmem>") == std::string::npos) continue;
+    std::vector<int64_t> dims;
+    const char* c = ref.c_str();
+    while (std::isdigit(static_cast<unsigned char>(*c))) {
+      char* end;
+      dims.push_back(std::strtoll(c, &end, 10));
+      c = end + (*end == 'x');
+    }
+    size_t r = dims.size();
+    if (r < 2 || a.dims.size() != r) continue;
+    std::string bits;
+    for (const char* t = c; *t && *t != ',' && *t != '>'; ++t)
+      if (std::isdigit(static_cast<unsigned char>(*t))) bits += *t;
+      else if (!bits.empty()) break;
+    int64_t width = std::max(4, std::atoi(bits.c_str()));
+    int64_t rows = 256 / width, word = std::max<int64_t>(1, 32 / width);
+    bool lanes = dims[r - 1] < 128 && dims[r - 1] < a.dims[r - 1];
+    bool few = dims[r - 2] < rows && dims[r - 2] < a.dims[r - 2] &&
+               (rows % dims[r - 2] || dims[r - 2] % word);
+    if (!lanes && !few) continue;
+    size_t p = size_t(k.prefetch + b), d = lanes ? r - 1 : r - 2;
+    std::string rule = "a multiple of 128";
+    if (!lanes) {
+      rule = "a multiple of " + std::to_string(rows);
+      for (int64_t n = rows / 2; n >= word; n /= 2) rule += ", " + std::to_string(n);
+    }
+    Die(k.name + ": the " + (lanes ? "last" : "second-to-last") + " dimension of the block of " +
+        (p < params.size() ? "'" + params[p] + "'" : "parameter " + std::to_string(p + 1)) +
+        " is " + std::to_string(dims[d]) + " and that of its array " + std::to_string(a.dims[d]) +
+        ": for this type a VMEM block has " + rule + ", or all of the array's");
+  }
+}
 
 Tensor ParseTensor(const std::string& s) {
   size_t lb = s.find('['), rb = s.rfind(']');
@@ -1338,7 +1398,7 @@ int main(int argc, char** argv) {
   std::string tune_db, tune_device, write_config;
   std::vector<std::pair<std::string, std::string>> tune_defaults;
   bool i1_as_i32 = false, emit_set = false, fast_math = false;
-  int kernel_opt = 0;
+  int kernel_opt = 0, merge_steps = 0;
   std::vector<std::string> clang_extra, pack_extra, host_srcs, host_extra, host_link_extra;
   std::string host_opt;
   for (int i = 1; i < argc; ++i) {
@@ -1388,6 +1448,12 @@ int main(int argc, char** argv) {
       std::string v = next();
       if (v.size() != 1 || v[0] < '0' || v[0] > '3') Die("--kernel-opt expects 0 to 3, got " + v);
       kernel_opt = v[0] - '0';
+    }
+    else if (a == "--merge-steps") {
+      std::string v = next();
+      if (v.empty() || v.size() > 9 || v.find_first_not_of("0123456789") != std::string::npos)
+        Die("--merge-steps expects a number, got " + v);
+      merge_steps = std::stoi(v);
     }
     else if (a == "--keep-temps") keep = next();
     else if (a == "--clang") clang_flag = next();
@@ -1543,6 +1609,7 @@ int main(int argc, char** argv) {
   if (i1_as_i32) addOption("i1-as-i32=true");
   if (kernel_opt) addOption("opt-level=" + std::to_string(kernel_opt));
   if (fast_math) addOption("fast-math=true");
+  if (kernel_opt && merge_steps) addOption("merge-steps=" + std::to_string(merge_steps));
   if (kernel_opt)
     for (size_t i = 0; i + 1 < pack_extra.size(); ++i)
       if (pack_extra[i] == "--vmem-limit-bytes")
@@ -1575,6 +1642,7 @@ int main(int argc, char** argv) {
     // 3. Mosaic bytecode -> StableHLO tpu_custom_call.
     for (const std::string& o : g.operands) ko.operands.push_back(ParseTensor(o));
     for (const std::string& r : g.results) ko.results.push_back(ParseTensor(r));
+    CheckNarrowBlocks(text, ko.info, ko.operands, ko.results, KernelParamNames(srcText, name));
     std::string hlo = tmp + "/" + name + ".stablehlo.mlir";
     std::vector<std::string> pk = {pack, "--kernel-name", name, "--body", body,
                                    "--mosaic-version", mosaic_version};

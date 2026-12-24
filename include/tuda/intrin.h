@@ -798,7 +798,8 @@ Tile<std::int32_t, 1, vector_traits<V>::size> is_finite(V /*x*/)
 
 // roll<D>(x, shift): x rotated by `shift` along dim D, element i moving to
 // (i + shift) mod size (pltpu.roll(x, shift, axis=D)); shift may be a
-// runtime value. Mosaic: tpu.dynamic_rotate %x by %shift dim D.
+// runtime value but, as in Pallas, not a negative one: pass size - s for -s.
+// Mosaic: tpu.dynamic_rotate %x by %shift dim D.
 template <int D, class V>
 TUDA_ANNOTATE("tpu_op:roll")
 V roll(V /*x*/, int /*shift*/) TUDA_INTRIN_BODY("roll", V)
@@ -858,8 +859,9 @@ TUDA_ANNOTATE("tpu_op:reduce_min_all")
 typename vector_traits<V>::element_type reduce_min_all(V /*x*/)
     TUDA_INTRIN_BODY("reduce_min_all", V)
 
-// argmax / argmin<D, M, N>(x): the int32 index of the first largest /
-// smallest element along dim D, kept as a unit dim (jnp.argmax(x, axis=D,
+// argmax / argmin<D, M, N>(x): the int32 index of a largest / smallest element
+// along dim D (of several equal ones not always the first, unlike jnp.argmax
+// outside of a kernel; Pallas kernels do the same), kept as a unit dim (jnp.argmax(x, axis=D,
 // keepdims=True)). Mosaic: tpu.reduce_index + tpu.reshape + shape_cast.
 template <int D, int M, int N, class V>
 TUDA_ANNOTATE("tpu_op:argmax")

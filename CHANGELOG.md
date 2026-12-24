@@ -4,11 +4,13 @@
 
 ### Compiler
 
-- `tuda-cc --kernel-opt 1..3` optimizes the device code without changing an output
-  bit, and `--fast-math` adds rewrites that change rounding: software pipelining of
-  blocking copies, widening and strip-mining of tile loops, loop splitting,
-  unswitching, unrolling, invariant code motion. The default is level 0, which emits
-  the same module as before. See [docs/optimizer.md](docs/optimizer.md).
+- `tuda-cc --kernel-opt 1..3` optimizes device code: software pipelining of blocking
+  copies, widening and strip-mining of tile loops, loop splitting, unswitching,
+  unrolling and invariant code motion. The default is level 0. Only `--fast-math`
+  allows rewrites that change rounding.
+- At levels 1–3 the compiler can merge adjacent grid steps to reduce overhead and
+  reuse data. `--merge-steps 1` keeps the original grid. See the
+  [optimizer](docs/optimizer.md) and [v5e comparison](test/tpu/plain/README.md).
 - `JitKernelSpec::compile_args` passes such options from the C++ JIT.
 - A `double` constant in a kernel is rounded at compile time. Run-time `double`
   arithmetic is an error with a source line; libtpu used to reject the module.
@@ -26,6 +28,9 @@
   `constexpr` tables with run-time indices, 8, 16 and 64-bit integers, float
   comparisons, `std::` math functions and single Tile elements (`t[k]`). The
   [C++ subset](README.md#current-c-subset-limitations) lists what is missing.
+- VMEM blocks can span a whole array dimension smaller than a TPU tile, or
+  a supported fraction of the tile's rows. `tuda-cc` checks the array shapes
+  when packing the kernel. See [the shape rules](docs/conventions.md).
 - `std::fmax` and `__builtin_elementwise_max` / `min` on floats compile for the
   TPU; before, libtpu rejected them.
 - `RemoteDma` binds the transfer endpoints and semaphores. Separate
@@ -60,6 +65,9 @@
 
 ### Correctness and compatibility
 
+- Lower narrow integer tile min/max through 32-bit comparisons and fix shape
+  inference for `row_sum_col` and `row_max_col`. Work around libtpu layout
+  errors in loops whose carried tiles stop being uniform after the first iteration.
 - H3 routed attention masks inactive Q/K/V rows before pooling and proxy
   construction. The C++ loader validates input positions, lengths, packing
   and staged buffer sizes. The Python runner distinguishes attention modes

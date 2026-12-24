@@ -37,6 +37,8 @@ struct OptimizeOptions {
   bool fastMath = false;
   // VMEM one kernel may use (tuda-pack --vmem-limit-bytes); 0: the default.
   int64_t vmemLimitBytes = 0;
+  // Grid steps to merge into one; 0: as many as pay, 1: none.
+  int64_t mergeSteps = 0;
 };
 // What libtpu allows a kernel on v4 and v5 unless the custom call says more.
 inline constexpr int64_t kDefaultVmemLimitBytes = 16ll * 1024 * 1024;
@@ -76,8 +78,11 @@ std::unique_ptr<mlir::Pass> createMosaicLegalizePass();
 std::unique_ptr<mlir::Pass> createMosaicPeepholePass(bool fastMath = false);
 std::unique_ptr<mlir::Pass> createMosaicLoopOptPass(int64_t vmemLimitBytes = 0,
                                                     bool fastMath = false);
-std::unique_ptr<mlir::Pass> createMosaicTileWidenPass(bool fastMath = false);
+std::unique_ptr<mlir::Pass> createMosaicTileWidenPass(bool fastMath = false,
+                                                   int64_t vmemLimitBytes = 0);
 std::unique_ptr<mlir::Pass> createMosaicAsyncDmaPass(int64_t vmemLimitBytes = 0);
+std::unique_ptr<mlir::Pass>
+createMosaicMergeStepsPass(int64_t steps = 0, int64_t vmemLimitBytes = 0);
 // Adds the passes for `options` (nothing at level 0 without fastMath).
 void addMosaicOptimizationPasses(mlir::OpPassManager &pm,
                                  const OptimizeOptions &options);

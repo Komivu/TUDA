@@ -22,6 +22,7 @@
 // Both are proved from affine offsets (mod 2^32, as the i32 offsets are);
 // what cannot be proved stays blocking. docs/optimizer.md has the rules.
 #include "Common.h"
+#include "OptUtil.h"
 #include "tuda/compiler/Passes.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
@@ -372,6 +373,8 @@ bool disjoint(const Box &a, const Box &b, int64_t distance, const Frame &f,
   return false;
 }
 
+} // namespace
+
 int64_t vmemBytes(MemRefType mt) {
   int64_t bits = mt.getElementTypeBitWidth(), n = 1;
   int64_t r = mt.getRank();
@@ -385,6 +388,8 @@ int64_t vmemBytes(MemRefType mt) {
   }
   return n * bits / 8;
 }
+
+namespace {
 
 int64_t tileBytes(Value v) {
   auto vt = dyn_cast<VectorType>(v.getType());
@@ -446,10 +451,11 @@ private:
   std::vector<int64_t> gaps;
 };
 
-// The most bytes of whole tiles that libtpu may have to keep on its stack in
-// VMEM: what is live across an op that is not done register by register along
-// with its neighbours (a loop, a branch, a DMA, a matmul).
-int64_t stackBytes(Block &block) {
+} // namespace
+
+// What is live across an op that is not done register by register along with
+// its neighbours (a loop, a branch, a DMA, a matmul).
+int64_t tileStackBytes(Block &block) {
   LiveTiles live(block, /*outside=*/false);
   int64_t most = 0;
   for (Operation &op : block) {
@@ -457,7 +463,7 @@ int64_t stackBytes(Block &block) {
       int64_t inner = 0;
       for (Region &r : op.getRegions())
         for (Block &b : r)
-          inner = std::max(inner, stackBytes(b));
+          inner = std::max(inner, tileStackBytes(b));
       most = std::max(most, live.before(&op) + inner);
       continue;
     }
@@ -473,6 +479,65 @@ int64_t stackBytes(Block &block) {
   }
   return most;
 }
+
+// VMEM taken around and inside op: operands, live allocas.
+static int64_t allocaBytes(Block &block) {
+  int64_t here = 0, nested = 0;
+  for (Operation &op : block) {
+    if (auto a = dyn_cast<memref::AllocaOp>(op); a && isVmem(a))
+      here += vmemBytes(a.getType());
+    for (Region &r : op.getRegions())
+      for (Block &b : r)
+        nested = std::max(nested, allocaBytes(b));
+  }
+  return here + nested;
+}
+static int64_t vmemAround(Operation *op) {
+  auto func = op->getParentOfType<func::FuncOp>();
+  int64_t bytes = 0;
+  auto windows = func->getAttrOfType<ArrayAttr>("window_params");
+  auto scratch = func->getAttrOfType<IntegerAttr>("scratch_operands");
+  unsigned n = func.getNumArguments();
+  unsigned firstScratch = n - (scratch ? scratch.getInt() : 0);
+  for (BlockArgument a : func.getArguments()) {
+    if (!isVmem(a))
+      continue;
+    // libtpu keeps two blocks of a windowed operand.
+    bool window = windows && a.getArgNumber() < firstScratch;
+    bytes += vmemBytes(cast<MemRefType>(a.getType())) * (window ? 2 : 1);
+  }
+  for (Operation *p = op; p != func; p = p->getParentOp())
+    for (auto a : p->getBlock()->getOps<memref::AllocaOp>())
+      if (isVmem(a))
+        bytes += vmemBytes(a.getType());
+  int64_t nested = 0;
+  for (Region &r : op->getRegions())
+    for (Block &b : r)
+      nested = std::max(nested, allocaBytes(b));
+  return bytes + nested;
+}
+
+// libtpu may materialize all independent rotations before consuming
+// any of them. A rotation of the previous iteration's result does not
+// accumulate that way. This matters even without a grid to merge.
+bool unrolledTilesFit(scf::ForOp loop, int64_t copies, int64_t limit) {
+  int64_t bytes = 0;
+  loop.getBody()->walk([&](Operation *op) {
+    if (keepsTileWhole(op) && !dependsOnCarriedTile(op, loop))
+      bytes += tileBytes(op->getResult(0));
+  });
+  if (!bytes)
+    return true;
+  int64_t room = limit - kVmemReserveBytes - vmemAround(loop);
+  // An earlier unroll in this block may already have materialized a
+  // sequence of rotations. Two back-to-back filters share the same budget.
+  for (Operation &op : *loop->getBlock())
+    if (keepsTileWhole(&op))
+      room -= tileBytes(op.getResult(0));
+  return bytes <= room / copies;
+}
+
+namespace {
 
 //===----------------------------------------------------------------------===//
 // Ops
@@ -1074,45 +1139,9 @@ struct MosaicAsyncDmaPass
 
   //===--- the pipeline ---------------------------------------------------===//
 
-  // VMEM taken around and inside op: operands, live allocas.
-  static int64_t allocaBytes(Block &block) {
-    int64_t here = 0, nested = 0;
-    for (Operation &op : block) {
-      if (auto a = dyn_cast<memref::AllocaOp>(op); a && isVmem(a))
-        here += vmemBytes(a.getType());
-      for (Region &r : op.getRegions())
-        for (Block &b : r)
-          nested = std::max(nested, allocaBytes(b));
-    }
-    return here + nested;
-  }
-  int64_t vmemAround(Operation *op) {
-    int64_t bytes = 0;
-    auto windows = func->getAttrOfType<ArrayAttr>("window_params");
-    auto scratch = func->getAttrOfType<IntegerAttr>("scratch_operands");
-    unsigned n = func.getNumArguments();
-    unsigned firstScratch = n - (scratch ? scratch.getInt() : 0);
-    for (BlockArgument a : func.getArguments()) {
-      if (!isVmem(a))
-        continue;
-      // libtpu keeps two blocks of a windowed operand.
-      bool window = windows && a.getArgNumber() < firstScratch;
-      bytes += vmemBytes(cast<MemRefType>(a.getType())) * (window ? 2 : 1);
-    }
-    for (Operation *p = op; p != func; p = p->getParentOp())
-      for (auto a : p->getBlock()->getOps<memref::AllocaOp>())
-        if (isVmem(a))
-          bytes += vmemBytes(a.getType());
-    int64_t nested = 0;
-    for (Region &r : op->getRegions())
-      for (Block &b : r)
-        nested = std::max(nested, allocaBytes(b));
-    return bytes + nested;
-  }
-
-  // stackBytes of a loop and of what is live around it.
+  // tileStackBytes of a loop and of what is live around it.
   int64_t stackAround(scf::ForOp loop) {
-    int64_t bytes = stackBytes(*loop.getBody());
+    int64_t bytes = tileStackBytes(*loop.getBody());
     for (Operation *p = loop; p != func; p = p->getParentOp())
       bytes += LiveTiles(*p->getBlock(), /*outside=*/false).before(p);
     return bytes;

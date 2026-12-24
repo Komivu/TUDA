@@ -11,5 +11,6 @@
 #include "tuda/kernel.h"
 #include "tuda/pipeline.h"
 #include "tuda/tune.h"
+// Not included: tuda/ops/ops.h (silu, swiglu, rms_norm, flash attention steps).
 
 #endif // TUDA_TUDA_H

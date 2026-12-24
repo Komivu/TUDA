@@ -167,4 +167,30 @@ module @m {
     }
     return %r : vector<8x128xf32>
   }
+
+  // The square root is needed for nothing else.
+  // CHECK-LABEL: func.func @cubed_root(
+  // CHECK:       arith.divf
+  // FAST-LABEL:  func.func @cubed_root(
+  // FAST:        %[[R:.*]] = math.rsqrt %arg1
+  // FAST-NEXT:   %[[A:.*]] = arith.mulf %arg0, %[[R]]
+  // FAST-NEXT:   %[[B:.*]] = arith.mulf %[[A]], %[[R]]
+  // FAST-NEXT:   %[[C:.*]] = arith.mulf %[[B]], %[[R]]
+  // FAST-NEXT:   return %[[C]]
+  func.func @cubed_root(%a: vector<8x128xf32>, %x: vector<8x128xf32>) -> vector<8x128xf32> {
+    %s = math.sqrt %x : vector<8x128xf32>
+    %p = arith.mulf %x, %s : vector<8x128xf32>
+    %q = arith.divf %a, %p : vector<8x128xf32>
+    return %q : vector<8x128xf32>
+  }
+
+  // Not a power of the same number.
+  // FAST-LABEL:  func.func @other_product(
+  // FAST:        arith.divf
+  func.func @other_product(%a: vector<8x128xf32>, %x: vector<8x128xf32>) -> vector<8x128xf32> {
+    %s = math.sqrt %x : vector<8x128xf32>
+    %p = arith.mulf %a, %s : vector<8x128xf32>
+    %q = arith.divf %a, %p : vector<8x128xf32>
+    return %q : vector<8x128xf32>
+  }
 }

@@ -7,9 +7,11 @@ add_library(tuda_compiler STATIC
   CIRToMosaicTypeConverter.cpp
   ConvertCIRToMosaic.cpp
   Legalize.cpp
+  LoopStarts.cpp
   MosaicCanonicalizeAndVerify.cpp
   OptAsyncDma.cpp
   OptLoops.cpp
+  OptMergeSteps.cpp
   OptPeephole.cpp
   OptTileWiden.cpp
   OptUtil.cpp

@@ -198,6 +198,68 @@ func.func @invariant_load(%a: !vm, %s: !vm, %o: !vm) attributes {scratch_operand
 
 // -----
 
+// In a kernel with a grid the sum may start from a zero that only the TPU knows
+// to be one: the loop goes, and the first addition stays an addition.
+// CHECK-LABEL: func.func @sum_in_grid(
+// CHECK:         %[[S:.*]] = arith.shrsi %arg0, %c31_i32 : i32
+// CHECK-NEXT:    %[[F:.*]] = arith.sitofp %[[S]] : i32 to f32
+// CHECK-NEXT:    %[[Z:.*]] = vector.broadcast %[[F]] : f32 to vector<8x128xf32>
+// CHECK-NOT:     scf.for
+// CHECK:         arith.addf %[[Z]], %{{.*}}
+// CHECK-COUNT-3: arith.addf
+// A product from 1, and -0, which 0 + -0 does not give: that loop stays.
+// CHECK-LABEL: func.func @product_in_grid(
+// CHECK:         arith.addf %{{.*}}, %cst{{.*}} : f32
+// CHECK-NOT:     scf.for
+// CHECK:         return
+// CHECK-LABEL: func.func @negative_zero(
+// CHECK:         scf.for
+!vm = memref<8x128xf32, #tpu.memory_space<vmem>>
+func.func @sum_in_grid(%g: i32, %a: !vm, %o: !vm) attributes {iteration_bounds = array<i64: 4>} {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c4 = arith.constant 4 : i32
+  %zero = arith.constant dense<0.0> : vector<8x128xf32>
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  %r = scf.for %i = %c0 to %c4 step %c1 iter_args(%t = %zero) -> (vector<8x128xf32>) : i32 {
+    %n = arith.addf %t, %x : vector<8x128xf32>
+    scf.yield %n : vector<8x128xf32>
+  }
+  tpu.vector_store %o[%z, %z], %r <strides = []> : !vm, vector<8x128xf32>,
+  return
+}
+func.func @product_in_grid(%g: i32, %a: !vm, %o: !vm) attributes {iteration_bounds = array<i64: 4>} {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c4 = arith.constant 4 : i32
+  %one = arith.constant dense<1.0> : vector<8x128xf32>
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  %r = scf.for %i = %c0 to %c4 step %c1 iter_args(%t = %one) -> (vector<8x128xf32>) : i32 {
+    %n = arith.mulf %t, %x : vector<8x128xf32>
+    scf.yield %n : vector<8x128xf32>
+  }
+  tpu.vector_store %o[%z, %z], %r <strides = []> : !vm, vector<8x128xf32>,
+  return
+}
+func.func @negative_zero(%g: i32, %a: !vm, %o: !vm) attributes {iteration_bounds = array<i64: 4>} {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c4 = arith.constant 4 : i32
+  %zero = arith.constant dense<-0.0> : vector<8x128xf32>
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  %r = scf.for %i = %c0 to %c4 step %c1 iter_args(%t = %zero) -> (vector<8x128xf32>) : i32 {
+    %n = arith.addf %t, %x : vector<8x128xf32>
+    scf.yield %n : vector<8x128xf32>
+  }
+  tpu.vector_store %o[%z, %z], %r <strides = []> : !vm, vector<8x128xf32>,
+  return
+}
+
+// -----
+
 // The first iteration would be split off, and see the zero.
 // CHECK-LABEL: func.func @first(
 // CHECK:         scf.for

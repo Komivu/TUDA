@@ -10,6 +10,10 @@ namespace tuda {
 mlir::LogicalResult legalizeForTpu(mlir::func::FuncOp f,
                                    bool *changed = nullptr);
 
+// Gives loops that libtpu rejects for the layout of their start values others
+// with the same bits (LoopStarts.cpp).
+void fixLoopStarts(mlir::func::FuncOp f);
+
 } // namespace tuda
 
 #endif // TUDA_LIB_TRANSFORMS_LEGALIZE_H

@@ -10,7 +10,8 @@
 //
 // libtpu evaluates straight-line elementwise code register by register however
 // large the tile is, but keeps a tile that crosses a loop back edge whole, in
-// registers or spilled to VMEM. So only loop-carried tiles have to fit.
+// registers or spilled to VMEM. Rotations and unaligned concatenations
+// also keep entire tiles live, even in straight-line code.
 //
 // All three rest on one analysis (ChunkAnalysis): along one dim of every
 // vector, row r of a result depends on row r of the operands only. Then the
@@ -1232,7 +1233,7 @@ std::optional<Trips> constantTrips(scf::ForOp loop) {
 
 // Unrolls a short loop over tiles fully when the straight-line code stays
 // small. `scale`: the tiles are to grow by this much.
-bool unrollCarrying(scf::ForOp loop, bool exact, int64_t scale) {
+bool unrollCarrying(scf::ForOp loop, bool exact, int64_t scale, int64_t limit) {
   std::optional<Trips> trips = constantTrips(loop);
   if (!trips || trips->count < 2 || trips->count > kUnrollTrips)
     return false;
@@ -1247,10 +1248,17 @@ bool unrollCarrying(scf::ForOp loop, bool exact, int64_t scale) {
       if (Operation *def = v.getDefiningOp(); def && !loop->isAncestor(def))
         if (!isSplatConstant(def) && tiles.insert(v).second)
           need += registersOf(v.getType());
-    if (accessOf(&op))
+    if (accessOf(&op) || isSmemLoad(&op))
       continue;
     if (op.getNumRegions() || !isMemoryEffectFree(&op))
       return false;
+    if (auto mm = dyn_cast<tpu::MatmulOp>(op)) {
+      ++ops;
+      work += registersOf(mm.getType()) *
+                  llvm::divideCeil(mm.getLhs().getType().getShape().back(), 128) +
+              registersOf(mm.getRhs().getType());
+      continue;
+    }
     int64_t size = 0;
     for (Type t : op.getOperandTypes())
       size = std::max(size, registersOf(t));
@@ -1266,10 +1274,16 @@ bool unrollCarrying(scf::ForOp loop, bool exact, int64_t scale) {
     work += size;
   }
   if (need * scale <= kMaxPressure || ops * trips->count > kUnrollOps ||
-      work * scale * trips->count > kUnrollWork)
+      work * scale * trips->count > kUnrollWork ||
+      !unrolledTilesFit(loop, trips->count * scale, limit))
     return false;
-  return !(exact && mayChangeFloats(loop, Iterations::Straight)) &&
-         succeeded(loopUnrollFull(loop));
+  if (exact && mayChangeFloats(loop, Iterations::Straight)) {
+    if (!canHideStarts(loop) ||
+        mayChangeFloats(loop, Iterations::Straight, {}, /*hidden=*/true))
+      return false;
+    hideStarts(loop);
+  }
+  return succeeded(loopUnrollFull(loop));
 }
 
 SmallVector<Operation *> bodyOps(scf::ForOp loop) {
@@ -1280,15 +1294,26 @@ SmallVector<Operation *> bodyOps(scf::ForOp loop) {
 }
 
 // for (r = lb; r < ub; r += C) { C rows at r }  ->  all the rows at once.
-bool widen(scf::ForOp loop, bool exact) {
+bool widen(scf::ForOp loop, bool exact, int64_t limit) {
   std::optional<Trips> trips = constantTrips(loop);
   if (!trips || trips->count < 2 || loop.getNumResults())
+    return false;
+  // Chunks that may become one: all, unless tiles are kept whole.
+  int64_t whole = 0;
+  loop.getBody()->walk([&](Operation *op) {
+    if (keepsTileWhole(op))
+      whole = std::max(whole, registersOf(op->getResult(0).getType()));
+  });
+  int64_t most = trips->count;
+  if (whole)
+    most = std::min(most, kWholeTileRegisters / whole);
+  if (most < 2)
     return false;
   for (Operation &op : *loop.getBody())
     for (Type t : op.getResultTypes())
       if (registersOf(t) >= kLargeChunk)
         return false;
-  int64_t group = trips->count;
+  int64_t group = most;
   SmallVector<Operation *> ops;
   std::unique_ptr<ChunkAnalysis> an;
   while (true) {
@@ -1308,11 +1333,11 @@ bool widen(scf::ForOp loop, bool exact) {
     SmallVector<scf::ForOp> inner;
     loop.getBody()->walk([&](scf::ForOp l) { inner.push_back(l); });
     if (llvm::any_of(inner, [&](scf::ForOp l) {
-          return unrollCarrying(l, exact, trips->count);
+          return unrollCarrying(l, exact, most, limit);
         }))
       continue;
     group = 1;
-    while (group * 2 < trips->count &&
+    while (group * 2 <= most && group * 2 < trips->count &&
            pressure(ops, *an, an->extent * group * 2) <= kFitPressure)
       group *= 2;
     if (group == 1)
@@ -1544,7 +1569,7 @@ bool strip(scf::ForOp loop, int axis, Ratio &later) {
 // costs a load and a store per iteration. Carries it in registers instead,
 // provided that the loop can then be unrolled or stripped; else nothing
 // changes (whole tiles are better off in VMEM).
-bool promote(scf::ForOp loop, bool exact) {
+bool promote(scf::ForOp loop, bool exact, int64_t limit) {
   // Per buffer: every access, in order. They must all name the same tile.
   llvm::MapVector<Value, SmallVector<Access, 0>> buffers;
   if (loop.getBody()
@@ -1619,8 +1644,8 @@ bool promote(scf::ForOp loop, bool exact) {
       a.op->erase();
   }
   Ratio later;
-  if (unrollCarrying(carrying, exact, 1) || strip(carrying, 2, later) ||
-      strip(carrying, 1, later)) {
+  if (unrollCarrying(carrying, exact, 1, limit) ||
+      strip(carrying, 2, later) || strip(carrying, 1, later)) {
     backup->destroy();
     return true;
   }
@@ -1653,8 +1678,15 @@ struct MosaicTileWidenPass : PassWrapper<MosaicTileWidenPass, OperationPass<Modu
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(MosaicTileWidenPass)
 
   MosaicTileWidenPass() = default;
-  explicit MosaicTileWidenPass(bool fast) { fastMath = fast; }
+  MosaicTileWidenPass(bool fast, int64_t limit) {
+    fastMath = fast;
+    if (limit > 0)
+      vmemLimit = limit;
+  }
   MosaicTileWidenPass(const MosaicTileWidenPass &o) : PassWrapper(o) {}
+  Option<int64_t> vmemLimit{*this, "vmem-limit-bytes",
+                            llvm::cl::desc("VMEM the kernel may use"),
+                            llvm::cl::init(kDefaultVmemLimitBytes)};
   Option<bool> fastMath{
       *this, "fast-math",
       llvm::cl::desc("Also where constants, denormals, -0 or NaNs change bits"),
@@ -1670,15 +1702,15 @@ struct MosaicTileWidenPass : PassWrapper<MosaicTileWidenPass, OperationPass<Modu
     SmallVector<scf::ForOp> loops; // inner loops first
     getOperation().walk([&](scf::ForOp l) { loops.push_back(l); });
     for (scf::ForOp l : loops)
-      changed |= widen(l, !fastMath);
+      changed |= widen(l, !fastMath, vmemLimit);
     loops.clear();
     getOperation().walk([&](scf::ForOp l) { loops.push_back(l); });
     for (scf::ForOp l : loops)
-      changed |= unrollCarrying(l, !fastMath, 1);
+      changed |= unrollCarrying(l, !fastMath, 1, vmemLimit);
     loops.clear();
     getOperation().walk([&](scf::ForOp l) { loops.push_back(l); });
     for (scf::ForOp l : loops)
-      changed |= promote(l, !fastMath);
+      changed |= promote(l, !fastMath, vmemLimit);
     while (stripOne(getOperation()))
       changed = true;
     if (!changed)
@@ -1694,8 +1726,8 @@ struct MosaicTileWidenPass : PassWrapper<MosaicTileWidenPass, OperationPass<Modu
 
 } // namespace
 
-std::unique_ptr<Pass> createMosaicTileWidenPass(bool fastMath) {
-  return std::make_unique<MosaicTileWidenPass>(fastMath);
+std::unique_ptr<Pass> createMosaicTileWidenPass(bool fastMath, int64_t limit) {
+  return std::make_unique<MosaicTileWidenPass>(fastMath, limit);
 }
 
 } // namespace tuda

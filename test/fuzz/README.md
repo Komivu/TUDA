@@ -47,6 +47,22 @@ a buffer used while a copy is in flight. The simulator computes with host
 arithmetic, so differences in rounding (a division folded at compile time) show
 only in `tpu`. CTest runs 60 seeds without a TPU (`tuda-cc.fuzz.optimizer`).
 
+For the grid merger, use `gen --kind grid`. To stress VMEM, the `large` generator
+uses realistic window sizes with rotations and unaligned concatenations.
+For example, to check for new compiler rejections on an x86-64 Linux CPU
+with [the TPU dependencies](../tpu/requirements.txt):
+
+```sh
+python3 test/fuzz/opt_fuzz.py gen --out /tmp/large --kind large --no-sim --all --count 200
+JAX_PLATFORMS=cpu python3 test/fuzz/opt_fuzz.py tpu /tmp/large --compile-only
+```
+
+`--compile-only` compiles for a single v5e using libtpu's offline compiler and
+writes `aot0.json`. It does not execute the kernels or check numerical results.
+`level0_rejected` means the baseline already failed; `rejected` means the
+optimized build failed where the baseline compiled. Without this flag, use
+a real TPU for the byte comparison.
+
 ## Open cases
 
 Kernels that match the host on the CPU interpreter and not on the TPU v5e
