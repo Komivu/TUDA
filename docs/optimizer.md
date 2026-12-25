@@ -84,7 +84,10 @@ others changed by -1 to 3%. All outputs were byte-identical.
 ## What "every bit" rests on
 
 - Compute is never reordered against compute that depends on it, and float sums are
-  never regrouped.
+  never regrouped. libtpu itself does regroup some long chains of products in
+  straight-line code, at any level. A loop that level 2 unrolls can become such
+  a chain and then overflow elsewhere than level 0.
+  `LIBTPU_INIT_ARGS=--xla_jf_accumulation_reassociation=false` turns that off.
 - **A constant can change the result of an op.** What the TPU computes and what MLIR
   and libtpu fold at compile time are different numbers: folded `exp(0.4)` is 21 units
   in the last place off the TPU's own, `log` and `tanh` up to thousands and hundreds,

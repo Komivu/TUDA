@@ -34,6 +34,19 @@ its checks is recorded and the others still run. To compare queue depths and
 streamed weights as well, use [`--tune-plan`](../../docs/tuda-plan.md#tuning). For
 independent requests and dense chains see [dispatch tuning](../../engine/bench/dispatch.md).
 
+## What libtpu makes of a kernel
+
+libtpu writes its intermediate code to files, also when it compiles
+[offline for a v5e](../fuzz/README.md#the-optimizer) on a machine without a TPU:
+
+```sh
+export LIBTPU_INIT_ARGS="--xla_mosaic_dump_to=/tmp/mosaic --xla_jf_dump_to=/tmp/llo"
+```
+
+The first directory gets the Mosaic module after every pass, down to LLO. The second
+gets LLO after every pass of the backend, a set of numbered files per module. The files
+named after the custom call (`name.1`) are the kernel's. Both directories must exist.
+
 ## Pallas comparisons
 
 These scripts can run without a local TUDA build. Copy the source tree and

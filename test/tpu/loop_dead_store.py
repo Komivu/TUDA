@@ -1,7 +1,8 @@
 """A libtpu bug, in plain Pallas: a loop reads rows of a scratch buffer that the
 iteration before wrote, and nothing reads the buffer after the loop. libtpu
 0.0.55 (v5e) then drops the store, and later iterations read old values, without
-an error. See "Scratch buffers in loops" in docs/conventions.md.
+an error. tuda-cc works around it, see "Scratch buffers in loops" in
+docs/conventions.md.
 
   JAX_PLATFORMS=tpu python3 test/tpu/loop_dead_store.py
 

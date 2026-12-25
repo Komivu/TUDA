@@ -114,6 +114,23 @@ bool dependsOnCarriedTile(Operation *op, scf::ForOp loop) {
   return false;
 }
 
+Value gridIndex(func::FuncOp f) {
+  auto grid = f->getAttrOfType<DenseI64ArrayAttr>("iteration_bounds");
+  if (!grid)
+    return {};
+  // It also finds the sign bit of an index if a grid of several dimensions has
+  // two steps in all.
+  int64_t all = 1;
+  for (int64_t steps : grid.asArrayRef())
+    all = steps > 0 && steps <= 2 && all <= 2 ? all * steps : 3;
+  if (grid.size() > 1 && all == 2)
+    return {};
+  for (auto [arg, steps] : llvm::zip(f.getArguments(), grid.asArrayRef()))
+    if (steps != 1 && arg.getType().isInteger(32))
+      return arg;
+  return {};
+}
+
 namespace {
 
 // The value a plain store writes.
@@ -208,18 +225,6 @@ std::optional<APFloat> hideableSplat(Value v) {
   if (c.isNaN() || c.isDenormal() || c.isNegZero())
     return std::nullopt;
   return c;
-}
-
-// An index of the grid step that libtpu does not know, or null. It knows that
-// of a dimension with one step.
-Value gridIndex(func::FuncOp f) {
-  auto grid = f->getAttrOfType<DenseI64ArrayAttr>("iteration_bounds");
-  if (!grid)
-    return {};
-  for (auto [arg, steps] : llvm::zip(f.getArguments(), grid.asArrayRef()))
-    if (steps != 1 && arg.getType().isInteger(32))
-      return arg;
-  return {};
 }
 
 struct Guard {

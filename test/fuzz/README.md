@@ -60,18 +60,22 @@ JAX_PLATFORMS=cpu python3 test/fuzz/opt_fuzz.py tpu /tmp/large --compile-only
 `aot0.json`, `level0_rejected` means the baseline failed; `rejected` means
 only the optimized build failed. Omit this flag on a TPU to compare bytes.
 
-Level 0 is not always right: libtpu 0.0.55 miscompiles level 0 of mixed seeds 71928,
-72141 and 202104, which [lose a store in a loop](../../docs/conventions.md#scratch-buffers-in-loops),
-while level 2 unrolls the loop. To see which level is wrong, compare both with
+Level 0 can be the wrong one: libtpu 0.0.55 used to [drop a store in a
+loop](../../docs/conventions.md#scratch-buffers-in-loops) of mixed seeds 71928, 72141
+and 202104, which level 2 unrolls. To see which level is wrong, compare both with
 `mosaic_sim.simulate`.
 
 Open at level 2, both in kernels with DMAs: seed 230204 (`--kind dma`) flushes
 denormals and NaN payloads that level 0 keeps, and mixed seed 202590, whose buffers
 take 15 of the 16 MiB of VMEM, no longer fits.
 
-libtpu also still rejects some kernels at every level with "failed to legalize
-operation 'arith.select'": an `if` whose branches leave some registers of a tile as
-they are and compute others.
+Window seed 302309 differs because libtpu regroups a product of 17 factors that level 2
+unrolls. The levels agree with
+`LIBTPU_INIT_ARGS=--xla_jf_accumulation_reassociation=false`.
+
+libtpu also still rejects some kernels with "failed to legalize operation
+'arith.select'": an `if` whose branches leave some registers of a tile as they are and
+compute others. Most fail at every level, window seed 300485 only at level 2.
 
 ## Open cases
 

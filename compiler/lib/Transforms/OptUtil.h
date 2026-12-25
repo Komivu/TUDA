@@ -28,6 +28,10 @@ inline constexpr int64_t kVmemReserveBytes = 2 << 20;
 // Above this many registers wider rotations cost more VMEM but run no faster.
 inline constexpr int64_t kWholeTileRegisters = 32;
 
+// An index of the grid step that libtpu does not know, or null. It knows that of
+// a dimension with one step.
+mlir::Value gridIndex(mlir::func::FuncOp f);
+
 // Whether libtpu keeps the resulting tile in one piece, in registers or VMEM,
 // instead of computing it register by register along with what uses it: one that
 // is rotated or put together from pieces that do not start at a register.

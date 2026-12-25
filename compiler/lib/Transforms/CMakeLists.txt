@@ -8,6 +8,7 @@ add_library(tuda_compiler STATIC
   ConvertCIRToMosaic.cpp
   Legalize.cpp
   LoopStarts.cpp
+  LoopStores.cpp
   MosaicCanonicalizeAndVerify.cpp
   OptAsyncDma.cpp
   OptLoops.cpp

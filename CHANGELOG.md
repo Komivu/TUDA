@@ -9,6 +9,10 @@
   default. Use `--merge-steps 1` to keep the original grid or `--fast-math` to
   allow rounding changes. The C++ JIT accepts these flags through
   `JitKernelSpec::compile_args`. See the [v5e comparison](test/tpu/plain/README.md).
+- Kernels that pass values from one loop iteration to the next in a scratch buffer no
+  longer lose them to a libtpu bug. Before, such a kernel could compute wrong
+  results without an error, at level 0 as well. See
+  [scratch buffers in loops](docs/conventions.md#scratch-buffers-in-loops).
 - Some kernels that libtpu rejected with "failed to legalize operation
   'arith.select'" compile now: those where both branches of an `if` only pick,
   slice, join or make constant tiles.

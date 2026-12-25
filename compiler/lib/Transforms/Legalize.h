@@ -14,6 +14,10 @@ mlir::LogicalResult legalizeForTpu(mlir::func::FuncOp f,
 // with the same bits (LoopStarts.cpp).
 void fixLoopStarts(mlir::func::FuncOp f);
 
+// Keeps libtpu from dropping stores that only a later iteration of their loop
+// reads (LoopStores.cpp).
+void keepLoopStores(mlir::func::FuncOp f);
+
 } // namespace tuda
 
 #endif // TUDA_LIB_TRANSFORMS_LEGALIZE_H

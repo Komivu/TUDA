@@ -740,8 +740,10 @@ struct MosaicCanonicalizeAndVerifyPass
     bool hoisted = HoistFromIfs().run(module);
     if ((legalized || hoisted) && failed(canonicalize()))
       return signalPassFailure();
-    for (auto f : module.getOps<func::FuncOp>())
+    for (auto f : module.getOps<func::FuncOp>()) {
       fixLoopStarts(f);
+      keepLoopStores(f);
+    }
     if (i1AsI32) {
       widenWhileI1(module);
       widenIfI1(module);

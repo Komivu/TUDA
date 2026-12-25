@@ -304,23 +304,28 @@ Pinned upstreams (verified 2026-12-17):
 
 ### Scratch buffers in loops
 
-libtpu 0.0.55 can drop a store that only a later iteration reads. The loop has to
-read rows of a scratch buffer, write other rows of it that the next iteration
-reads, and nothing may read the buffer after the loop. The kernel then compiles and
-computes with old values. Plain Pallas is affected in the same way, and neither
-`tuda-cc` nor libtpu reports it; `test/tpu/loop_dead_store.py` reproduces it.
+libtpu 0.0.55 drops a store to a scratch buffer that only a later iteration reads:
+it compares the address with that of the loads in the same iteration only.
 
 ```cpp
 for (int r = 0; r < 24; r += 8) {
   auto s = load<8, N>(state, r, 0);
-  store<8, N>(state, s + load<8, N>(x, r, 0), r + 8, 0);  // lost
+  store<8, N>(state, s + load<8, N>(x, r, 0), r + 8, 0);  // dropped
   store<8, N>(out, s, r, 0);
 }
 ```
 
-Carry such a value in a `Tile` variable instead of a buffer. Reading the buffer
-after the loop into a result, or writing the same rows that the iteration read,
-also avoided it in every case tried.
+The next iteration then loads old values, without an error. The same goes for a
+store that only a later step of the grid reads. A load at an unrelated address, or
+one after the loop, keeps the store. Plain Pallas is affected in the
+same way (`test/tpu/loop_dead_store.py`).
+
+`tuda-mosaic-canonicalize-verify` adds a term to the address of such stores that is 0
+but that libtpu does not know to be: the lowest bit of `v * (v + 1)`, where `v` is the
+index of the loop or grid that moves the store. This costs a few scalar operations per store and
+happens at every optimization level. If no index of the store can take the term,
+`tuda-cc` prints a warning. Carry the value in a `Tile` variable then. Accesses
+through a view of a `slice` that changes its shape are not analyzed.
 
 ### VMEM block shapes
 
