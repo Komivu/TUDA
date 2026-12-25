@@ -60,6 +60,19 @@ JAX_PLATFORMS=cpu python3 test/fuzz/opt_fuzz.py tpu /tmp/large --compile-only
 `aot0.json`, `level0_rejected` means the baseline failed; `rejected` means
 only the optimized build failed. Omit this flag on a TPU to compare bytes.
 
+Level 0 is not always right: libtpu 0.0.55 miscompiles level 0 of mixed seeds 71928,
+72141 and 202104, which [lose a store in a loop](../../docs/conventions.md#scratch-buffers-in-loops),
+while level 2 unrolls the loop. To see which level is wrong, compare both with
+`mosaic_sim.simulate`.
+
+Open at level 2, both in kernels with DMAs: seed 230204 (`--kind dma`) flushes
+denormals and NaN payloads that level 0 keeps, and mixed seed 202590, whose buffers
+take 15 of the 16 MiB of VMEM, no longer fits.
+
+libtpu also still rejects some kernels at every level with "failed to legalize
+operation 'arith.select'": an `if` whose branches leave some registers of a tile as
+they are and compute others.
+
 ## Open cases
 
 Kernels that match the host on the CPU interpreter and not on the TPU v5e

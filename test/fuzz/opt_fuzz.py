@@ -205,7 +205,7 @@ class Gen:
       ivlo, ivhi, ivst = lo // step, -(-hi // step), 1
     else:
       head = f"for (int {iv} = {lo}; {iv} < {hi}; {iv} += {step}) {{"
-      if self.p(0.08):   # downwards
+      if self.p(0.08) and hi > lo:   # downwards; this form runs at least once
         head = f"for (int {iv} = {lo} + {max(0, -(-(hi - lo) // step) - 1) * step}; {iv} >= {lo}; {iv} -= {step}) {{"
       off, ivlo, ivhi, ivst = self.offset(iv, 1), lo, hi, step
     out, vs = [s + head], []

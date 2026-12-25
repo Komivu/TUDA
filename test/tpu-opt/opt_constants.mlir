@@ -284,3 +284,173 @@ func.func @first(%a: !vm, %o: !vm) {
   tpu.vector_store %a[%z, %z], %r <strides = []> : !vm, vector<8x128xf32>,
   return
 }
+
+// -----
+
+// The loop would go away with the load, and max(t, x) become max(x, x), an x
+// (dma seed 40379).
+// CHECK-LABEL: func.func @loop_of_a_load(
+// CHECK:         %[[T:.*]] = scf.for
+// CHECK:           vector.load
+// CHECK:         arith.maximumf
+// FAST-LABEL: func.func @loop_of_a_load(
+// FAST-NOT:      scf.for
+!vm = memref<8x128xf32, #tpu.memory_space<vmem>>
+func.func @loop_of_a_load(%a: !vm, %o: !vm) {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c40 = arith.constant 40 : i32
+  %zero = arith.constant dense<0.0> : vector<8x128xf32>
+  %t = scf.for %i = %c0 to %c40 step %c1 iter_args(%u = %zero) -> (vector<8x128xf32>) : i32 {
+    %l = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+    scf.yield %l : vector<8x128xf32>
+  }
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  %m = arith.maximumf %t, %x : vector<8x128xf32>
+  tpu.vector_store %o[%z, %z], %m <strides = []> : !vm, vector<8x128xf32>,
+  return
+}
+
+// -----
+
+// The same without a load: a slice of x is as raw as x.
+// CHECK-LABEL: func.func @loop_of_a_slice(
+// CHECK:         scf.for
+// CHECK:         arith.maximumf
+func.func @loop_of_a_slice(%x: vector<16x128xf32>) -> vector<8x128xf32> {
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c40 = arith.constant 40 : i32
+  %zero = arith.constant dense<0.0> : vector<8x128xf32>
+  %t = scf.for %i = %c0 to %c40 step %c1 iter_args(%u = %zero) -> (vector<8x128xf32>) : i32 {
+    %s = vector.extract_strided_slice %x offsets = [8, 0], sizes = [8, 128], strides = [1, 1] : vector<16x128xf32> to vector<8x128xf32>
+    scf.yield %s : vector<8x128xf32>
+  }
+  %y = vector.extract_strided_slice %x offsets = [8, 0], sizes = [8, 128], strides = [1, 1] : vector<16x128xf32> to vector<8x128xf32>
+  %m = arith.maximumf %t, %y : vector<8x128xf32>
+  return %m : vector<8x128xf32>
+}
+
+// -----
+
+// The index of a grid of one step is a constant to libtpu, and so is an
+// iteration's own index plus that: the first copy would add 0 to x.
+// CHECK-LABEL: func.func @one_step(
+// CHECK:         scf.for
+// CHECK:           arith.addf
+// CHECK-LABEL: func.func @more_steps(
+// CHECK-NOT:     scf.for
+// CHECK:         return
+!vm = memref<8x128xf32, #tpu.memory_space<vmem>>
+func.func @one_step(%pid: i32, %a: !vm, %o: !vm) attributes {iteration_bounds = array<i64: 1>} {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c3 = arith.constant 3 : i32
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  scf.for %i = %c0 to %c3 step %c1 : i32 {
+    %n = arith.addi %pid, %i : i32
+    %f = arith.sitofp %n : i32 to f32
+    %v = vector.broadcast %f : f32 to vector<8x128xf32>
+    %s = arith.addf %x, %v : vector<8x128xf32>
+    tpu.vector_store %o[%z, %z], %s <strides = []> : !vm, vector<8x128xf32>,
+  }
+  return
+}
+func.func @more_steps(%pid: i32, %a: !vm, %o: !vm) attributes {iteration_bounds = array<i64: 2>} {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c3 = arith.constant 3 : i32
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  scf.for %i = %c0 to %c3 step %c1 : i32 {
+    %n = arith.addi %pid, %i : i32
+    %f = arith.sitofp %n : i32 to f32
+    %v = vector.broadcast %f : f32 to vector<8x128xf32>
+    %s = arith.addf %x, %v : vector<8x128xf32>
+    tpu.vector_store %o[%z, %z], %s <strides = []> : !vm, vector<8x128xf32>,
+  }
+  return
+}
+
+// -----
+
+// Two loops around the load go away one after the other.
+// CHECK-LABEL: func.func @nested(
+// CHECK:         scf.for
+// CHECK:         arith.maximumf
+!vm = memref<8x128xf32, #tpu.memory_space<vmem>>
+func.func @nested(%a: !vm, %o: !vm) {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c40 = arith.constant 40 : i32
+  %zero = arith.constant dense<0.0> : vector<8x128xf32>
+  %t = scf.for %i = %c0 to %c40 step %c1 iter_args(%u = %zero) -> (vector<8x128xf32>) : i32 {
+    %r = scf.for %j = %c0 to %c40 step %c1 iter_args(%w = %u) -> (vector<8x128xf32>) : i32 {
+      %l = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+      scf.yield %l : vector<8x128xf32>
+    }
+    scf.yield %r : vector<8x128xf32>
+  }
+  %x = vector.load %a[%z, %z] : !vm, vector<8x128xf32>
+  %m = arith.maximumf %t, %x : vector<8x128xf32>
+  tpu.vector_store %o[%z, %z], %m <strides = []> : !vm, vector<8x128xf32>,
+  return
+}
+
+// -----
+
+// Without the loop between them, libtpu sees that the load of s reads the 0:
+// y + 0 is y. The loop itself may stay or go, but not its load on its own.
+// CHECK-LABEL: func.func @past(
+// CHECK:         vector.store
+// CHECK:         scf.for
+// CHECK:           vector.load
+// CHECK:         arith.addf
+!vm = memref<8x128xf32, #tpu.memory_space<vmem>>
+func.func @past(%x: !vm, %y: !vm, %s: !vm, %o: !vm, %p: !vm) {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c40 = arith.constant 40 : i32
+  %zero = arith.constant dense<0.0> : vector<8x128xf32>
+  %two = arith.constant dense<2.0> : vector<8x128xf32>
+  vector.store %zero, %s[%z, %z] : !vm, vector<8x128xf32>
+  %t = scf.for %i = %c0 to %c40 step %c1 iter_args(%u = %two) -> (vector<8x128xf32>) : i32 {
+    %l = vector.load %x[%z, %z] : !vm, vector<8x128xf32>
+    scf.yield %l : vector<8x128xf32>
+  }
+  %v = vector.load %y[%z, %z] : !vm, vector<8x128xf32>
+  %w = vector.load %s[%z, %z] : !vm, vector<8x128xf32>
+  %a = arith.addf %v, %w : vector<8x128xf32>
+  vector.store %a, %o[%z, %z] : !vm, vector<8x128xf32>
+  vector.store %t, %p[%z, %z] : !vm, vector<8x128xf32>
+  return
+}
+
+// -----
+
+// Split at 40, the second loop would compute max(x, x).
+// CHECK-LABEL: func.func @split_select(
+// CHECK:         scf.for %{{.*}} = %c0_i32 to %c80_i32
+// CHECK:           arith.maximumf
+func.func @split_select(%x: vector<8x128xf32>, %y: vector<8x128xf32>) -> vector<8x128xf32> {
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c40 = arith.constant 40 : i32
+  %c80 = arith.constant 80 : i32
+  %zero = arith.constant dense<0.0> : vector<8x128xf32>
+  %r = scf.for %i = %c0 to %c80 step %c1 iter_args(%v = %zero) -> (vector<8x128xf32>) : i32 {
+    %late = arith.cmpi sge, %i, %c40 : i32
+    %t = scf.if %late -> (vector<8x128xf32>) {
+      scf.yield %x : vector<8x128xf32>
+    } else {
+      scf.yield %y : vector<8x128xf32>
+    }
+    %m = arith.maximumf %t, %x : vector<8x128xf32>
+    scf.yield %m : vector<8x128xf32>
+  }
+  return %r : vector<8x128xf32>
+}

@@ -23,6 +23,10 @@
 #include "mlir/Pass/PassManager.h"
 #include "mlir/Transforms/Passes.h"
 
+#ifdef TUDA_HAVE_MOSAIC
+#include "xla/mosaic/dialect/tpu/tpu_dialect.h"
+#endif
+
 using namespace mlir;
 
 namespace tuda {
@@ -146,6 +150,91 @@ struct BroadcastSelectCondition : OpRewritePattern<arith::SelectOp> {
     rw.modifyOpInPlace(op, [&] { op.getConditionMutable().assign(m); });
     return success();
   }
+};
+
+// libtpu folds constants that the canonicalizer does not (reductions,
+// concatenations, ...), and does so register by register. When an scf.if then
+// only picks one of two vectors, it becomes the select that
+// BroadcastSelectCondition is there to avoid. If both values of a result need
+// nothing but such ops, move these in front of the scf.if, so that the
+// canonicalizer makes that select. Anything else stays in its branch.
+class HoistFromIfs {
+public:
+  bool run(ModuleOp module) {
+    bool moved = false;
+    module.walk<WalkOrder::PostOrder>([&](scf::IfOp op) {
+      for (OpResult r : op->getResults()) {
+        unsigned k = r.getResultNumber();
+        llvm::SetVector<Operation *> ops;
+        if (!isa<VectorType>(r.getType()) ||
+            !collect(op, op.thenYield().getOperand(k), ops) ||
+            !collect(op, op.elseYield().getOperand(k), ops))
+          continue;
+        for (Operation *o : ops)
+          o->moveBefore(op);
+        moved |= !ops.empty();
+      }
+    });
+    return moved;
+  }
+
+private:
+  // The ops of op's branches that compute v, operands first; false if one of
+  // them has to stay.
+  bool collect(scf::IfOp op, Value v, llvm::SetVector<Operation *> &ops) {
+    if (!op->isAncestor(v.getParentBlock()->getParentOp()))
+      return true;
+    Operation *def = v.getDefiningOp();
+    if (!def || def->getParentOp() != op)
+      return false;
+    if (ops.contains(def))
+      return true;
+    if ((!isFromConstants(v) && !passesRegisters(def)) ||
+        !llvm::all_of(def->getOperands(),
+                      [&](Value o) { return collect(op, o, ops); }))
+      return false;
+    ops.insert(def);
+    return true;
+  }
+
+  // Whether libtpu may turn v into a constant.
+  bool isFromConstants(Value v) {
+    if (auto it = constant.find(v); it != constant.end())
+      return it->second;
+    Operation *def = v.getDefiningOp();
+    bool is = def && (def->hasTrait<OpTrait::ConstantLike>() ||
+                      (isPure(def) && !def->getNumRegions() && def->getNumOperands() &&
+                       llvm::all_of(def->getOperands(),
+                                    [&](Value o) { return isFromConstants(o); })));
+    constant[v] = is;
+    return is;
+  }
+
+  // Ops that only pass on whole registers of their operands.
+  static bool passesRegisters(Operation *op) {
+    if (isa<vector::ExtractStridedSliceOp>(op))
+      return true;
+    if (auto c = dyn_cast<vector::ShapeCastOp>(op)) {
+      ArrayRef<int64_t> from = c.getSourceVectorType().getShape();
+      ArrayRef<int64_t> to = c.getResultVectorType().getShape();
+      return from.size() >= 2 && to.size() >= 2 && from.take_back(2) == to.take_back(2);
+    }
+#ifdef TUDA_HAVE_MOSAIC
+    auto aligned = [](Type t) {
+      auto vt = dyn_cast<VectorType>(t);
+      if (!vt || vt.getRank() < 2 || !vt.getElementType().isIntOrFloat())
+        return false;
+      int64_t bits = std::max(vt.getElementTypeBitWidth(), 1u);
+      return vt.getShape().back() % 128 == 0 &&
+             vt.getDimSize(vt.getRank() - 2) % (8 * std::max<int64_t>(32 / bits, 1)) == 0;
+    };
+    return isa<tpu::ConcatenateOp>(op) && llvm::all_of(op->getOperandTypes(), aligned);
+#else
+    return false;
+#endif
+  }
+
+  llvm::DenseMap<Value, bool> constant;
 };
 
 // Provenance check for 2-D vectors whose values are identical across all lanes
@@ -648,7 +737,8 @@ struct MosaicCanonicalizeAndVerifyPass
     for (auto f : module.getOps<func::FuncOp>())
       if (failed(legalizeForTpu(f, &legalized)))
         return signalPassFailure();
-    if (legalized && failed(canonicalize()))
+    bool hoisted = HoistFromIfs().run(module);
+    if ((legalized || hoisted) && failed(canonicalize()))
       return signalPassFailure();
     for (auto f : module.getOps<func::FuncOp>())
       fixLoopStarts(f);

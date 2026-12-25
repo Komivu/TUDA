@@ -18,7 +18,7 @@ the same output bytes as level 0. In the runtime, set
 | `--tuda-mosaic-peephole` | `x / c` to `x * (1/c)` for suitable powers of two. With `--fast-math`, also for other constants and loop-invariant divisors; use `rsqrt(x)` for division by `sqrt(x)` or `x * sqrt(x)` |
 | `--tuda-mosaic-merge-steps` | Combines consecutive grid steps into a loop over slices of larger blocks, so the DMA pass can pipeline copies inside it |
 | `--tuda-mosaic-async-dma` | A loop of blocking copies and work becomes a software pipeline: the next blocks are fetched and the last results written while this block is computed. Copies outside such loops start as early and are waited for as late as possible |
-| `--tuda-mosaic-tile-widen` | A loop over 8-row chunks becomes one pass over the whole tile. A loop that carries a tile larger than the vector register file runs over chunks that fit, or is unrolled |
+| `--tuda-mosaic-tile-widen` | A loop over 8-row chunks becomes one pass over the whole tile. A loop that carries a tile larger than the vector register file, or that sums rotations of one (a filter), runs over chunks of rows, or is unrolled |
 | `--tuda-mosaic-loop-opt` | Moves invariant code out of loops, splits loops where a condition on the loop variable changes (`if (r == 0)`), unswitches, unrolls |
 
 The [full pipeline](conventions.md#optimizer-stage) also checks loop layouts at
@@ -59,28 +59,27 @@ or exceeds VMEM, compare with `--merge-steps 1` and with level 0.
 ## Results
 
 The [14-kernel v5e comparison](../test/tpu/plain/README.md) covers plain
-kernels, hand tuning, Pallas, XLA and the effect of grid merging. Those
-measurements predate the tighter VMEM checks.
+kernels, hand tuning, Pallas, XLA and the effect of grid merging.
 
-The earlier [microbenchmarks](../test/tpu/optimizer/naive.cpp) below predate
-grid merging and isolate specific rewrites (v5e-1, libtpu 0.0.55,
-`f32[32768,512]`). “As written” and “Hand-tuned” use level 0.
+The [microbenchmarks](../test/tpu/optimizer/naive.cpp) below isolate specific
+rewrites (v5e-1, libtpu 0.0.55, `f32[32768,512]`). “As written” and “Hand-tuned”
+use level 0.
 
 | Kernel | As written | `--kernel-opt 2` | Hand-tuned |
 | --- | ---: | ---: | ---: |
-| 24 Euler steps, first one special | 1704 µs | 354 µs | 352 µs |
+| 24 Euler steps, first one special | 1699 µs | 353 µs | 351 µs |
 | Layer norm, 8 rows at a time | 812 µs | 314 µs | 314 µs |
-| Gate, three blocking copies per block | 524 µs | 313 µs | 314 µs |
-| 12 Newton steps, 8 rows at a time | 488 µs | 318 µs | 318 µs |
-| In-place scale, blocking copies | 285 µs | 212 µs | 212 µs |
+| Gate, three blocking copies per block | 521 µs | 313 µs | 313 µs |
+| 12 Newton steps, 8 rows at a time | 488 µs | 317 µs | 317 µs |
+| In-place scale, blocking copies | 285 µs | 213 µs | 214 µs |
 
 The outputs of the first two columns are byte-identical.
 
-The grid rewrite can change already-tuned code too. In the v5e development
-build used for the 14 plain kernels, level 2 changed the Mosaic IR of 10 of
-184 Pallas comparison kernels, versus 3 with merging disabled. For one engine
-flash-attention configuration (`fa_4096_512x512`), merging reduced the median
-from 1,890 to 1,785 µs at level 2 with byte-identical output.
+The grid rewrite can change already-tuned code too. In a build of 2026-12-24,
+level 2 changed the Mosaic IR of 10 of 184 Pallas comparison kernels, versus 3
+with merging disabled. Of the 13 engine kernels, level 2 made one
+flash-attention configuration (`fa_4096_512x512`) 5.7% faster than level 0. The
+others changed by -1 to 3%. All outputs were byte-identical.
 
 ## What "every bit" rests on
 
@@ -95,6 +94,11 @@ from 1,890 to 1,785 µs at level 2 with byte-identical output.
   constant folding, the optimizer can compute that zero at run time from the
   nonnegative grid index (`pid >> 31`). If it cannot rule out a rounding change,
   it keeps a loop. `--fast-math` relaxes this check.
+- The same happens when a loop goes away because all of it moved in front: its
+  result may turn out to be the other operand of a `max`, or a stored constant
+  may meet its load. The optimizer then leaves the loop alone. libtpu also knows
+  the index of a grid dimension with a single step, so that one counts as a
+  constant.
 - Two copies overlap only if they provably touch different HBM bytes or both read.
   Operands tied by `alias=` may be the same buffer. Offsets must be affine in the loop
   variable.
@@ -109,7 +113,9 @@ outside the array: those values can change when grid steps are merged.
 - `test/tpu-opt/{opt_*,tile_*}.mlir`: every rewrite, and the look-alikes that must
   not be touched.
 - [Optimizer fuzzing](../test/fuzz/README.md#the-optimizer) checks output bytes in
-  the simulator and on a TPU. Offline v5e compilation catches VMEM rejections
+  the simulator and on a TPU. The simulator does not fold constants the way libtpu
+  does, so errors in denormals, -0 and NaN payloads show on a TPU only. They are
+  rare: the last two that fuzzing found took about 3,400 kernels. Offline v5e compilation catches VMEM rejections
   but cannot test rounding or performance.
 - In `test/tpu/optimizer/`, run `run.sh` for the benchmarks, `pairs.py --time FILE.mlir...`
   for individual modules, or `engine_kernels.sh` with `compare.py` for engine kernels.

@@ -169,6 +169,35 @@ func.func @narrow_start(%x: vector<16x128xbf16>) -> vector<16x128xbf16> {
   return %r#0 : vector<16x128xbf16>
 }
 
+// The mask of a compare of rows in 16-bit registers has such registers as well:
+// picking one of the two keeps the rows equal, but in the second iteration b is
+// no longer the same in all columns.
+// CHECK-LABEL: func.func @narrow_mask(
+// CHECK:         %[[SAME:.*]] = arith.xori
+// CHECK:         %[[COPY:.*]] = tpu.bitcast %[[SAME]] : vector<16x128xi16> -> vector<16x128xbf16>
+// CHECK:         scf.for {{.*}} iter_args(%{{.*}} = %{{.*}}, %{{.*}} = %[[COPY]])
+func.func @narrow_mask(%row: vector<1x128xbf16>) -> vector<16x128xbf16> {
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c3 = arith.constant 3 : i32
+  %two = arith.constant dense<2.0> : vector<16x128xbf16>
+  %half = arith.constant dense<5.0e-01> : vector<16x128xf32>
+  %rows = vector.broadcast %row : vector<1x128xbf16> to vector<16x128xbf16>
+  %r:2 = scf.for %i = %c0 to %c3 step %c1 iter_args(%a = %rows, %b = %two) -> (vector<16x128xbf16>, vector<16x128xbf16>) : i32 {
+    %m = arith.cmpf ogt, %a, %a : vector<16x128xbf16>
+    %s = arith.select %m, %a, %b : vector<16x128xi1>, vector<16x128xbf16>
+    %wa = arith.extf %a : vector<16x128xbf16> to vector<16x128xf32>
+    %ws = arith.extf %s : vector<16x128xbf16> to vector<16x128xf32>
+    %p = arith.mulf %wa, %ws : vector<16x128xf32>
+    %a1 = arith.truncf %p : vector<16x128xf32> to vector<16x128xbf16>
+    %q = arith.addf %p, %half : vector<16x128xf32>
+    %n = arith.truncf %q : vector<16x128xf32> to vector<16x128xbf16>
+    %b1 = arith.minimumf %a1, %n : vector<16x128xbf16>
+    scf.yield %a1, %b1 : vector<16x128xbf16>, vector<16x128xbf16>
+  }
+  return %r#0 : vector<16x128xbf16>
+}
+
 // min and max of 16-bit integer tiles: compared as i32.
 // CHECK-LABEL: func.func @narrow_min(
 // CHECK-NOT:     arith.minsi

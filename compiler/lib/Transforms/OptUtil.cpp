@@ -210,12 +210,16 @@ std::optional<APFloat> hideableSplat(Value v) {
   return c;
 }
 
-// The index of the grid step, or null.
+// An index of the grid step that libtpu does not know, or null. It knows that
+// of a dimension with one step.
 Value gridIndex(func::FuncOp f) {
   auto grid = f->getAttrOfType<DenseI64ArrayAttr>("iteration_bounds");
-  if (!grid || grid.empty() || !f.getArgument(0).getType().isInteger(32))
+  if (!grid)
     return {};
-  return f.getArgument(0);
+  for (auto [arg, steps] : llvm::zip(f.getArguments(), grid.asArrayRef()))
+    if (steps != 1 && arg.getType().isInteger(32))
+      return arg;
+  return {};
 }
 
 struct Guard {
@@ -224,7 +228,11 @@ struct Guard {
   bool hidden = false; // hideStarts(loop) comes first
   Iterations iterations = Iterations::Alone;
   Value decided;
-  llvm::SmallPtrSet<Operation *, 8> movedLoads;
+  // Ops that move in front of the loop `from`, and whether nothing remains of
+  // that loop then.
+  llvm::SmallPtrSet<Operation *, 8> moved;
+  LoopLikeOpInterface from;
+  bool vanishes = false;
 
   // What is a constant already, what libtpu may know to be one because it was
   // stored as one, and what else may be one after the rewrite.
@@ -242,6 +250,10 @@ struct Guard {
   // Finds the constants; true if there is a max or min.
   bool analyze() {
     bool minMax = false;
+    if (auto grid = func->getAttrOfType<DenseI64ArrayAttr>("iteration_bounds"))
+      for (auto [arg, steps] : llvm::zip(func.getArguments(), grid.asArrayRef()))
+        if (steps == 1)
+          now[arg] = Any;
     func.walk<WalkOrder::PreOrder>([&](Operation *op) {
       if (Value ref = storedMemref(op))
         stores.push_back({op, memrefRoot(ref), storedValue(op)});
@@ -267,6 +279,9 @@ struct Guard {
   }
 
   bool mayChange() {
+    if (from)
+      if (auto f = dyn_cast<scf::ForOp>(from.getOperation()))
+        vanishes = leavesNothing(f);
     bool minMax = analyze();
     if (later.empty() && !minMax)
       return false;
@@ -310,22 +325,56 @@ private:
   // buffer wrote. It does not look through loops: not into or out of one, nor
   // past one that lies between the two.
   bool sees(Operation *load, const Store &s) {
-    if (movedLoads.contains(load))
+    if (moved.contains(load))
       return true;
-    if (iterations == Iterations::Straight) {
-      for (Operation *p = loop->getParentOp(); p != func; p = p->getParentOp())
+    Operation *gone = iterations == Iterations::Straight ? loop.getOperation()
+                      : vanishes                         ? from.getOperation()
+                                                         : nullptr;
+    if (gone) {
+      for (Operation *p = gone->getParentOp(); p != func; p = p->getParentOp())
         if (isa<LoopLikeOpInterface>(p) &&
             p->isProperAncestor(load) != p->isProperAncestor(s.op))
           return false; // that loop stays
-      if (inLoop(load) || inLoop(s.op))
+      if (gone->isProperAncestor(load) || gone->isProperAncestor(s.op))
         return true;
-      Block *block = loop->getBlock();
-      Operation *from = block->findAncestorOpInBlock(*s.op);
-      Operation *to = block->findAncestorOpInBlock(*load);
-      return !from || !to ||
-             (from->isBeforeInBlock(loop) && loop->isBeforeInBlock(to));
+      Block *block = gone->getBlock();
+      Operation *before = block->findAncestorOpInBlock(*s.op);
+      Operation *after = block->findAncestorOpInBlock(*load);
+      return !before || !after ||
+             (before->isBeforeInBlock(gone) && gone->isBeforeInBlock(after));
     }
     return iterations == Iterations::Copies && inLoop(load) && inLoop(s.op);
+  }
+
+  // What result k of f is once `moved` are in front of `from`, if f does not
+  // compute it any more: the canonicalizer then replaces the result.
+  Value settled(scf::ForOp f, unsigned k) {
+    Value y = f.getYieldedValues()[k];
+    while (!f.isDefinedOutsideOfLoop(y) && !moved.contains(y.getDefiningOp())) {
+      auto inner = dyn_cast_or_null<scf::ForOp>(y.getDefiningOp());
+      if (!inner)
+        return {};
+      Value next = inner.getYieldedValues()[cast<OpResult>(y).getResultNumber()];
+      if (isa<BlockArgument>(next) && !inner.isDefinedOutsideOfLoop(next))
+        return {};
+      y = next;
+    }
+    return y;
+  }
+
+  // Whether moving the ops leaves nothing of the loop.
+  bool leavesNothing(scf::ForOp f) {
+    for (OpResult r : f->getResults())
+      if (!r.use_empty() && !settled(f, r.getResultNumber()))
+        return false;
+    return !f.getBody()
+                ->walk([&](Operation *op) {
+                  return isPure(op) || loadedMemref(op) ||
+                                 isa<scf::SCFDialect>(op->getDialect())
+                             ? WalkResult::advance()
+                             : WalkResult::interrupt();
+                })
+                .wasInterrupted();
   }
 
   void visit(Operation *op) {
@@ -346,7 +395,7 @@ private:
         if (join)
           add(arg, n);
         // The loop to be rewritten is known to run: what it yields comes last.
-        if (f == loop)
+        if (f == loop || (from && settled(f, cast<OpResult>(res).getResultNumber())))
           add(res, n);
         else if (open)
           add(res, i | n);
@@ -477,7 +526,7 @@ private:
 
   // Whether the operands of a max or min may turn out to be one raw value.
   bool mayMeet(Value a, Value b) {
-    if (a == b || (iterations == Iterations::Alone && movedLoads.empty() && !decided))
+    if (a == b)
       return false;
     steps = 0;
     return isSame(a, b, /*raw=*/true) == New;
@@ -514,7 +563,7 @@ private:
     if (loadRoots.contains(p)) {
       if (loadRoots.lookup(p) != loadRoots.lookup(q))
         return No;
-      isNew |= movedLoads.contains(p) || movedLoads.contains(q);
+      isNew |= moved.contains(p) || moved.contains(q);
     } else if (!isPlain(p)) {
       return No;
     }
@@ -532,7 +581,7 @@ private:
   bool sources(Value v, llvm::MapVector<Value, bool> &out) {
     out.insert({v, false});
     for (size_t i = 0; i < out.size(); ++i) {
-      if (out.size() > 32)
+      if (out.size() > 1024)
         return false;
       auto [x, isNew] = *(out.begin() + i);
       Operation *def = x.getDefiningOp();
@@ -545,6 +594,14 @@ private:
         out.insert({f.getYieldedValues()[k], true});
         if (opens(f))
           out.insert({f.getInitArgs()[k], true});
+      } else if (f && from && x != f.getInductionVar()) {
+        unsigned k = def ? cast<OpResult>(x).getResultNumber()
+                         : cast<BlockArgument>(x).getArgNumber() - 1;
+        if (Value y = settled(f, k)) {
+          out.insert({y, true});
+          if (!def) // and libtpu may see that both are the same
+            out.insert({f.getInitArgs()[k], true});
+        }
       } else if (auto s = dyn_cast_or_null<arith::SelectOp>(def)) {
         if (isDecided(s.getCondition())) {
           out.insert({s.getTrueValue(), true});
@@ -625,10 +682,11 @@ void hideStarts(scf::ForOp loop) {
   }
 }
 
-bool mayChangeFloats(func::FuncOp func, ArrayRef<Operation *> movedLoads) {
+bool mayChangeFloats(LoopLikeOpInterface from, ArrayRef<Operation *> moved) {
   Guard g;
-  g.func = func;
-  g.movedLoads.insert(movedLoads.begin(), movedLoads.end());
+  g.func = from->getParentOfType<func::FuncOp>();
+  g.from = from;
+  g.moved.insert(moved.begin(), moved.end());
   return g.mayChange();
 }
 

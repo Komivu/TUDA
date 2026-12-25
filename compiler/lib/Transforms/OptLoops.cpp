@@ -317,12 +317,14 @@ bool hoistInvariants(LoopLikeOpInterface loop, bool exact, int64_t &budget,
     if (!region->hasOneBlock())
       return false;
   findInvariants(true);
-  SmallVector<Operation *> loads;
-  llvm::copy_if(inv, std::back_inserter(loads), loadedMemref);
-  if (!loads.empty() &&
-      exact && mayChangeFloats(loop->getParentOfType<func::FuncOp>(), loads)) {
+  auto changesFloats = [&] {
+    return exact && !inv.empty() && mayChangeFloats(loop, inv.getArrayRef());
+  };
+  if (changesFloats()) {
     inv.clear();
     findInvariants(false);
+    if (changesFloats())
+      return false;
   }
   if (inv.empty())
     return false;

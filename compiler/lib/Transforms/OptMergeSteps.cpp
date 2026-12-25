@@ -369,7 +369,10 @@ void rewrite(const Kernel &before, const Kernel &after, unsigned d,
     return arith::ConstantOp::create(b, loc, b.getI32IntegerAttr(v));
   };
   Value zero = i32(0), one = i32(1), n = i32(factor);
-  Value first = arith::MulIOp::create(b, loc, pid, n);
+  // libtpu knows the index of an only step. Say so here as well, for the checks
+  // of the later passes: x + 0 is x to libtpu, denormals and -0 included.
+  Value first = after.grid[d] == 1 ? zero
+                                   : arith::MulIOp::create(b, loc, pid, n).getResult();
   auto loop = scf::ForOp::create(b, loc, zero, n, one);
   b.setInsertionPointToStart(loop.getBody());
   Value step = arith::AddIOp::create(b, loc, first, loop.getInductionVar());

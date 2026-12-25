@@ -23,9 +23,7 @@ levels 0 and 2 (`opt_bits_equal`).
 
 ## Results
 
-Both tables are from the 2026-12-24 development build on a TPU v5e-1 with
-libtpu 0.0.55, **before** tighter VMEM checks for merging, widening and
-unrolling. The compiler may now choose different blocks.
+Both tables were measured on 2026-12-25 on a TPU v5e-1 with libtpu 0.0.55.
 
 The first table shows median µs per call over 11 rounds with the variants timed
 in shuffled order. “As written” and “Tuned” use level 0; “Tuned” builds
@@ -34,32 +32,33 @@ in shuffled order. “As written” and “Tuned” use level 0; “Tuned” bui
 
 | Kernel | As written | `--kernel-opt 2` | and `--fast-math` | Tuned | Pallas | XLA |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| softmax | 418 | 418 | 417 | – | 418 | 779 |
-| rmsnorm | 418 | 417 | 417 | – | 417 | 597 |
-| swiglu | 559 | 558 | 558 | – | 557 | 547 |
-| adam | 728 | 724 | 723 | – | 725 | 729 |
-| attention | 143 | 141 | 141 | 107 | 142 | 435 |
-| cross_entropy | 368 | 368 | 368 | – | 368 | 815 |
-| rope | 136 | 114 | 114 | 114 | 135 | 150 |
-| black_scholes | 414 | 412 | 412 | – | 412 | 1011 |
-| mandelbrot | 1011 | 277 | 277 | 205 | 1010 | 1750 |
-| jacobi | 462 | 369 | 369 | 285 | 462 | 1453 |
-| nbody | 688 | 687 | 519 | 234 | 695 | 1566 |
-| kmeans | 139 | 140 | 141 | 140 | 141 | 141 |
-| cumsum | 212 | 209 | 209 | – | 211 | 1077 |
-| fir | 1263 | 1012 | 1014 | 438 | 1013 | 3121 |
+| softmax | 419 | 417 | 418 | – | 417 | 778 |
+| rmsnorm | 419 | 418 | 418 | – | 418 | 598 |
+| swiglu | 559 | 557 | 558 | – | 558 | 548 |
+| adam | 723 | 721 | 722 | – | 721 | 726 |
+| attention | 142 | 140 | 140 | 107 | 141 | 433 |
+| cross_entropy | 369 | 369 | 369 | – | 369 | 817 |
+| rope | 136 | 115 | 115 | 114 | 135 | 151 |
+| black_scholes | 414 | 413 | 413 | – | 413 | 1012 |
+| mandelbrot | 1012 | 277 | 278 | 204 | 1011 | 1751 |
+| jacobi | 462 | 369 | 369 | 284 | 461 | 1451 |
+| nbody | 688 | 688 | 519 | 235 | 696 | 1568 |
+| kmeans | 139 | 140 | 140 | 114 | 139 | 130 |
+| cumsum | 213 | 210 | 210 | – | 212 | 1081 |
+| fir | 1268 | 985 | 984 | 439 | 1016 | 3127 |
 
 On the test inputs, every variant met its kernel's tolerance against XLA, and
 the level 2 outputs without `--fast-math` were byte-identical to level 0. A tiny
-call (adding one to an 8 × 128 array) took 87 µs here. Treat differences near
+call (adding one to an 8 × 128 array) took 118 µs here. Treat differences near
 that dispatch cost, especially for attention, rope and kmeans, with caution.
 
 - **Most kernels gained little.** Softmax, rmsnorm, adam, cross_entropy,
   black_scholes and cumsum were already near copy speed (about 640 GB/s of reads
   and writes combined). Swiglu was close to the cost of its three matrix products.
-- **Loops benefited most.** Mandelbrot ran 3.6× faster, Jacobi and FIR about
-  1.25×. FIR caught up with Pallas: tracing unrolls the Python loop over the taps,
-  while the C++ loop stays a loop until optimized.
+- **Loops benefited most.** Mandelbrot ran 3.6× faster, Jacobi 1.25× and FIR
+  1.29×. Pallas unrolls the Python loop over the taps of FIR while tracing; the
+  C++ loop stays a loop until optimized. Level 2 also works on 8 rows at a time
+  there, which made it 3% faster than Pallas.
 - **Tuning by hand changes the comparison.** FIR regroups sums; nbody reuses
   forces across pairs of blocks. Both can change rounding. Mandelbrot checks for
   escape every eighth iteration and then refines the count, assuming escaped
@@ -77,8 +76,8 @@ shapes are not a second mode of `bench.py`.
 
 | Kernel | Operand | Grid as written | Time | Merged grid | Time |
 | --- | --- | ---: | ---: | ---: | ---: |
-| rope | 256 heads x 4096 x 128 | 256 x 8 | 3197 | 256 x 1 | 1679 |
-| jacobi | 16384 x 1024 | 64 | 871 | 32 | 758 |
-| kmeans | 262144 x 128 | 512 | 763 | 64 | 667 |
-| attention | 64 heads x 2048 x 128 | 64 x 8 | 1118 | 64 x 1 | 1102 |
-| softmax | 32768 x 1024 | 128 | 444 | 128 | 441 |
+| rope | 256 heads x 4096 x 128 | 256 x 8 | 3196 | 256 x 1 | 1683 |
+| jacobi | 16384 x 1024 | 64 | 870 | 32 | 757 |
+| kmeans | 262144 x 128 | 512 | 764 | 64 | 664 |
+| attention | 64 heads x 2048 x 128 | 64 x 8 | 1125 | 64 x 1 | 1104 |
+| softmax | 32768 x 1024 | 128 | 446 | 128 | 448 |

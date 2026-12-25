@@ -224,11 +224,10 @@ private:
     uint8_t k = All;
     for (Value v : op->getOperands())
       k = join(k, get(v));
-    if ((k & Wide) && !getElementTypeOrSelf(res).isIntOrFloat())
-      return k & All;
-    if ((k & Wide) && getElementTypeOrSelf(res).getIntOrFloatBitWidth() != 16)
-      return k & All;
-    return k;
+    // The mask of a 16-bit compare has the registers of what was compared.
+    Type e = getElementTypeOrSelf(res);
+    unsigned bits = e.isIntOrFloat() ? e.getIntOrFloatBitWidth() : 0;
+    return bits == 16 || bits == 1 ? k : k & All;
   }
 };
 

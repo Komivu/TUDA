@@ -302,6 +302,26 @@ Pinned upstreams (verified 2026-12-17):
   * a `goto` into a `switch` case or into a `for` condition or step is an
     error.
 
+### Scratch buffers in loops
+
+libtpu 0.0.55 can drop a store that only a later iteration reads. The loop has to
+read rows of a scratch buffer, write other rows of it that the next iteration
+reads, and nothing may read the buffer after the loop. The kernel then compiles and
+computes with old values. Plain Pallas is affected in the same way, and neither
+`tuda-cc` nor libtpu reports it; `test/tpu/loop_dead_store.py` reproduces it.
+
+```cpp
+for (int r = 0; r < 24; r += 8) {
+  auto s = load<8, N>(state, r, 0);
+  store<8, N>(state, s + load<8, N>(x, r, 0), r + 8, 0);  // lost
+  store<8, N>(out, s, r, 0);
+}
+```
+
+Carry such a value in a `Tile` variable instead of a buffer. Reading the buffer
+after the loop into a result, or writing the same rows that the iteration read,
+also avoided it in every case tried.
+
 ### VMEM block shapes
 
 A VMEM block has rank ≥ 2. Its last dimension is normally a multiple of 128;

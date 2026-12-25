@@ -1427,6 +1427,29 @@ bool commutes(Operation *op, ArrayRef<Access> moved, bool readsSmem) {
 struct Ratio {
   int64_t num = 1, den = 1;
 };
+
+// A loop with a constant number of iterations that rotates tiles from outside of
+// it by a different amount each time, to be unrolled in the chunks. Unrolled,
+// the rotations take turns in the registers, and by constant amounts they are
+// cheaper. On a v5e filters of 16 taps on 64 x 4096 to 256 x 2048 tiles are 10
+// to 20% faster in chunks of 8 to 32 rows, also where the whole tiles do not
+// fit into VMEM (as a loop, the smallest chunk may be over the pressure).
+bool isFilter(scf::ForOp loop) {
+  std::optional<Trips> trips = constantTrips(loop);
+  if (!trips || trips->count < 2 || trips->count > kUnrollTrips)
+    return false;
+  bool rotates = false;
+  WalkResult inner = loop.getBody()->walk([&](Operation *op) {
+    if (isa<LoopLikeOpInterface>(op))
+      return WalkResult::interrupt();
+    if (auto r = dyn_cast<tpu::DynamicRotateOp>(op))
+      rotates |= !matchPattern(r.getAmount(), m_Constant()) &&
+                 !dependsOnCarriedTile(op, loop);
+    return WalkResult::advance();
+  });
+  return rotates && !inner.wasInterrupted();
+}
+
 bool strip(scf::ForOp loop, int axis, Ratio &later) {
   int64_t extent = 0, largest = 0;
   for (Value a : loop.getRegionIterArgs())
@@ -1535,7 +1558,7 @@ bool strip(scf::ForOp loop, int axis, Ratio &later) {
   int64_t rows = unit;
   while (rows * 2 < extent && need(rows * 2) <= kFitPressure)
     rows *= 2;
-  if (need(rows) > kMaxPressure) {
+  if (need(rows) > kMaxPressure && !(axis == 2 && isFilter(loop))) {
     later = {unit, extent};
     return false;
   }
@@ -1707,10 +1730,18 @@ struct MosaicTileWidenPass : PassWrapper<MosaicTileWidenPass, OperationPass<Modu
     getOperation().walk([&](scf::ForOp l) { loops.push_back(l); });
     for (scf::ForOp l : loops)
       changed |= unrollCarrying(l, !fastMath, 1, vmemLimit);
-    loops.clear();
-    getOperation().walk([&](scf::ForOp l) { loops.push_back(l); });
-    for (scf::ForOp l : loops)
-      changed |= promote(l, !fastMath, vmemLimit);
+    // Taking a loop apart may take others along that use what it computes, so
+    // collect them again after each.
+    for (bool again = true; again;) {
+      again = false;
+      loops.clear();
+      getOperation().walk([&](scf::ForOp l) { loops.push_back(l); });
+      for (scf::ForOp l : loops)
+        if (promote(l, !fastMath, vmemLimit)) {
+          changed = again = true;
+          break;
+        }
+    }
     while (stripOne(getOperation()))
       changed = true;
     if (!changed)

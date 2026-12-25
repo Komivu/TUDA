@@ -61,9 +61,10 @@ bool mayChangeFloats(mlir::scf::ForOp loop, Iterations iterations,
 // grid and for all constants but -0, denormals and NaNs.
 bool canHideStarts(mlir::scf::ForOp loop);
 void hideStarts(mlir::scf::ForOp loop);
-// For moving loads out of the loops they are in.
-bool mayChangeFloats(mlir::func::FuncOp func,
-                     llvm::ArrayRef<mlir::Operation *> movedLoads);
+// For moving ops in front of the loop they are in, after which the loop itself
+// may go away.
+bool mayChangeFloats(mlir::LoopLikeOpInterface from,
+                     llvm::ArrayRef<mlir::Operation *> moved);
 
 // The values that libtpu may know to be constants because a constant was stored
 // where they are loaded from.

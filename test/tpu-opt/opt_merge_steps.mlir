@@ -1,6 +1,7 @@
 // --tuda-mosaic-merge-steps: one grid step does the work of several.
 // REQUIRES: mosaic
 // RUN: %tpu_opt %s --split-input-file --tuda-mosaic-merge-steps --canonicalize %tpu_opt_flags | FileCheck %s
+// RUN: %tpu_opt %s --split-input-file --tuda-mosaic-merge-steps=steps=3 --canonicalize %tpu_opt_flags | FileCheck %s --check-prefix=THREE
 
 // 4096 steps of 8 rows: larger blocks, visited in the same order.
 // CHECK-LABEL: func.func @small(
@@ -198,4 +199,30 @@ func.func @inner(%i: i32, %k: i32) -> (i32, i32) {
 func.func @outer(%i: i32, %k: i32) -> (i32, i32) {
   %c0 = arith.constant 0 : i32
   return %i, %c0 : i32, i32
+}
+
+// -----
+
+// All steps in one: libtpu knows that its index is 0, so 0 * 3 + n may not look
+// like something that only the TPU knows (grid seed 30483: x + 0 kept -0 and
+// denormals).
+// THREE-LABEL: func.func @only(
+// THREE-SAME:    iteration_bounds = array<i64: 1>
+// THREE-NOT:     %arg0
+// THREE:         scf.for %[[N:.*]] = %c0_i32 to %c3_i32
+// THREE:           arith.sitofp %[[N]] : i32 to f32
+// THREE-LABEL: func.func @rows(
+!b = memref<8x1024xf32, #tpu.memory_space<vmem>>
+func.func @only(%pid: i32, %x: !b, %o: !b) attributes {dimension_semantics = [#tpu.dimension_semantics<parallel>], iteration_bounds = array<i64: 3>, scalar_prefetch = 0 : i64, scratch_operands = 0 : i64, tpu.core_type = #tpu.core_type<tc>, window_params = [{transform_indices = @rows, window_bounds = array<i64: 8, 1024>}, {transform_indices = @rows, window_bounds = array<i64: 8, 1024>}]} {
+  %z = arith.constant 0 : index
+  %f = arith.sitofp %pid : i32 to f32
+  %v = vector.broadcast %f : f32 to vector<8x1024xf32>
+  %t = vector.load %x[%z, %z] : !b, vector<8x1024xf32>
+  %s = arith.addf %t, %v : vector<8x1024xf32>
+  vector.store %s, %o[%z, %z] : !b, vector<8x1024xf32>
+  return
+}
+func.func @rows(%pid: i32) -> (i32, i32) {
+  %c0 = arith.constant 0 : i32
+  return %pid, %c0 : i32, i32
 }

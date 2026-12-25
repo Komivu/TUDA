@@ -9,6 +9,9 @@
   default. Use `--merge-steps 1` to keep the original grid or `--fast-math` to
   allow rounding changes. The C++ JIT accepts these flags through
   `JitKernelSpec::compile_args`. See the [v5e comparison](test/tpu/plain/README.md).
+- Some kernels that libtpu rejected with "failed to legalize operation
+  'arith.select'" compile now: those where both branches of an `if` only pick,
+  slice, join or make constant tiles.
 - A `double` constant in a kernel is rounded at compile time. Run-time `double`
   arithmetic is an error with a source line; libtpu used to reject the module.
 - `tuda_tune.py estimate` chooses a configuration by a cost model, without a TPU. The

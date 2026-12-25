@@ -88,14 +88,38 @@ func.func @rows(%pid: i32) -> (i32, i32) {
   return %pid, %c0 : i32, i32
 }
 
+// The FIR filter of test/tpu/plain. 16 rotations of one MiB are too much next to
+// the windows, but not chunk by chunk, where the loop can then be unrolled.
+// RUN: %tpu_opt %s --tuda-mosaic-tile-widen --tuda-mosaic-loop-opt | FileCheck %s --check-prefix=FILTER
+// FILTER-LABEL: func.func @taps16(
+// FILTER:         scf.for %{{.*}} = %c0_i32 to %c64_i32 step %c8_i32
+// FILTER-NOT:       scf.for
+// FILTER-COUNT-16:  tpu.dynamic_rotate {{.*}} : vector<8x4096xf32>
+// FILTER-NOT:     scf.for
+// FILTER-LABEL: func.func @two_filters(
+!w = memref<64x4096xf32, #tpu.memory_space<vmem>>
+func.func @taps16(%pid: i32, %x: !w, %o: !w) attributes {dimension_semantics = [#tpu.dimension_semantics<parallel>], iteration_bounds = array<i64: 128>, scalar_prefetch = 0 : i64, scratch_operands = 0 : i64, tpu.core_type = #tpu.core_type<tc>, window_params = [{transform_indices = @rows, window_bounds = array<i64: 64, 4096>}, {transform_indices = @rows, window_bounds = array<i64: 64, 4096>}]} {
+  %z = arith.constant 0 : index
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c16 = arith.constant 16 : i32
+  %v = vector.load %x[%z, %z] : !w, vector<64x4096xf32>
+  %r = scf.for %i = %c0 to %c16 step %c1 iter_args(%a = %v) -> (vector<64x4096xf32>) : i32 {
+    %t = tpu.dynamic_rotate %v by %i dim 1 : vector<64x4096xf32>, i32 -> vector<64x4096xf32>
+    %b = arith.addf %a, %t : vector<64x4096xf32>
+    scf.yield %b : vector<64x4096xf32>
+  }
+  vector.store %r, %o[%z, %z] : !w, vector<64x4096xf32>
+  return
+}
+
 // Large seed 38: each loop on its own needs less than the available
-// 12 MiB; unrolling both at once exceeds it.
+// 12 MiB; unrolling both at once exceeds it. In chunks both fit.
 // WIDEN-LABEL: func.func @two_filters(
-// WIDEN-NOT:     scf.for
-// WIDEN:         tpu.dynamic_rotate
-// WIDEN:         tpu.dynamic_rotate
-// WIDEN:         scf.for
-// WIDEN:           tpu.dynamic_rotate
+// WIDEN:         scf.for %{{.*}} = %c0_i32 to %c64_i32 step %c16_i32
+// WIDEN-COUNT-15:  tpu.dynamic_rotate {{.*}} : vector<16x4096xbf16>
+// WIDEN:           scf.for
+// WIDEN:             tpu.dynamic_rotate {{.*}} : vector<16x4096xbf16>
 !h = memref<64x4096xbf16, #tpu.memory_space<vmem>>
 func.func @two_filters(%pid: i32, %x: !h, %o: !h) attributes {dimension_semantics = [#tpu.dimension_semantics<parallel>], iteration_bounds = array<i64: 16>, scalar_prefetch = 0 : i64, scratch_operands = 0 : i64, tpu.core_type = #tpu.core_type<tc>, window_params = [{transform_indices = @rows, window_bounds = array<i64: 64, 4096>}, {transform_indices = @rows, window_bounds = array<i64: 64, 4096>}]} {
   %z = arith.constant 0 : index
