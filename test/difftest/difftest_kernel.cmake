@@ -23,13 +23,18 @@ endfunction()
 
 # 1. C++ -> CIR (regenerate when a ClangIR clang is available, else use the
 #    checked-in CIR next to the kernel).
-if(CLANGIR_CXX)
+if(SHARED_CIR)
+  set(cir ${SHARED_CIR})
+elseif(CLANGIR_CXX)
   set(cir ${WORK_DIR}/${NAME}.cir)
   run(${CLANGIR_CXX} -std=c++17 -O0 -target x86_64-unknown-linux-gnu -fclangir
       -emit-cir -Xclang -fno-clangir-call-conv-lowering -ffp-contract=off
       -fno-math-errno -I${INCLUDE_DIR} ${SRC} -o ${cir})
 else()
   set(cir ${CIR})
+endif()
+if(GENERATE_CIR_ONLY)
+  return()
 endif()
 
 # 2. CIR -> Mosaic -> mosaic-serde'd bytecode (version 15, as jax without a

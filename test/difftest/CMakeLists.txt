@@ -39,6 +39,20 @@ set(_jmp ${TUDA_SOURCE_ROOT}/examples/jumps)
 set(_jo ${TUDA_SOURCE_ROOT}/examples/jax_ops)
 set(_pr ${TUDA_SOURCE_ROOT}/examples/prims)
 set(_gr ${TUDA_SOURCE_ROOT}/examples/graph)
+
+# The primitive cases are different entry points of one translation unit.
+# Regenerate its CIR once per CTest invocation (including a filtered -R run).
+# Keep per-kernel lowering, comparison and reports independent and parallel.
+if(TUDA_CLANGIR_CXX)
+  set(_prim_work ${CMAKE_CURRENT_BINARY_DIR}/shared-primitives)
+  add_test(NAME difftest.cir.primitives
+    COMMAND ${CMAKE_COMMAND} -DNAME=prims -DSRC=${_pr}/prims_kernel.cpp
+            -DCLANGIR_CXX=${TUDA_CLANGIR_CXX} -DINCLUDE_DIR=${TUDA_SOURCE_ROOT}/include
+            -DWORK_DIR=${_prim_work} -DGENERATE_CIR_ONLY=ON
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/difftest_kernel.cmake)
+  set_tests_properties(difftest.cir.primitives PROPERTIES FIXTURES_SETUP prim_cir TIMEOUT 600)
+endif()
+
 # name | source | checked-in CIR | operands | results [| extra tuda-pack args]
 # "name" is the kernel name in both modules, or <Pallas entry>:<kernel name>
 # when the Pallas side is an existing op whose kernel name is not a good test
@@ -284,6 +298,9 @@ function(add_difftest test entry)
     set(extra -DPALLAS_NAME=${ARGV2} "-DEXPECT_SEMANTIC=${ARGV3}")
     set(work ${CMAKE_CURRENT_BINARY_DIR}/negative/${ARGV2})
   endif()
+  if(TUDA_CLANGIR_CXX AND src STREQUAL "${_pr}/prims_kernel.cpp")
+    list(APPEND extra -DSHARED_CIR=${_prim_work}/prims.cir)
+  endif()
   add_test(NAME ${test}
     COMMAND ${CMAKE_COMMAND}
       -DNAME=${kernel} -DSRC=${src} -DCIR=${cir}
@@ -297,6 +314,9 @@ function(add_difftest test entry)
       -DWORK_DIR=${work}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/difftest_kernel.cmake)
   set_tests_properties(${test} PROPERTIES TIMEOUT 600)
+  if(TUDA_CLANGIR_CXX AND src STREQUAL "${_pr}/prims_kernel.cpp")
+    set_tests_properties(${test} PROPERTIES FIXTURES_REQUIRED prim_cir)
+  endif()
 endfunction()
 
 set(_seen_variants)

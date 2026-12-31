@@ -17,7 +17,7 @@ tests = json.loads(subprocess.run(["ctest", "--test-dir", build, "--show-only=js
 
 def one(t):
   a = dict(re.match(r"-D(\w+)=(.*)", x, re.S).groups() for x in t["command"] if x.startswith("-D"))
-  src = os.path.join(a["WORK_DIR"], a["NAME"] + ".cir")
+  src = a.get("SHARED_CIR", os.path.join(a["WORK_DIR"], a["NAME"] + ".cir"))
   if not os.path.exists(src):
     src = a["CIR"]
   d = os.path.join(out, os.path.basename(a["WORK_DIR"]))

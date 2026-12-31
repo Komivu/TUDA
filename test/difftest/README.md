@@ -16,6 +16,12 @@ cmake ... -DTUDA_DIFFTEST_PYTHON=$PWD/deps/jax-venv/bin/python
 ctest --test-dir build -R difftest --output-on-failure
 ```
 
+With ClangIR, CTest prepares `shared-primitives/prims.cir` once per run
+for all the primitive cases, including negative ones. A filter like
+`-R '^difftest.pallas.prim_exp2$'` also runs the preparation fixture.
+Each test still selects and lowers its own kernel, generates its own Pallas
+reference and writes its own report. Without ClangIR the checked-in CIR is used.
+
 On a TPU VM, also point `TUDA_DIFFTEST_PYTHON` at a separate CPU environment
 **without libtpu**. Setting `JAX_PLATFORMS=cpu` is not enough: the pinned JAX checks
 the installed libtpu version, and with 0.0.55 `prim_conv`, `prim_conv1d` and their
