@@ -1,7 +1,7 @@
 #include "tuda/pack/stablehlo_builder.h"
 
 #include <cctype>
-#include <cstdlib>
+#include <charconv>
 #include <stdexcept>
 
 namespace tuda::pack {
@@ -76,9 +76,13 @@ std::optional<TensorType> TensorType::Parse(std::string_view spec) {
   std::string_view dims = spec.substr(lb + 1, spec.size() - lb - 2);
   while (!dims.empty()) {
     size_t comma = dims.find(',');
-    std::string tok(dims.substr(0, comma));
-    if (tok.empty() || tok.find_first_not_of("0123456789") != std::string::npos) return std::nullopt;
-    t.shape.push_back(std::strtoll(tok.c_str(), nullptr, 10));
+    auto tok = dims.substr(0, comma);
+    if (tok.empty() || tok.front() == '-') return std::nullopt;
+    int64_t dim;
+    auto end = tok.data() + tok.size();
+    auto parsed = std::from_chars(tok.data(), end, dim);
+    if (parsed.ec != std::errc() || parsed.ptr != end) return std::nullopt;
+    t.shape.push_back(dim);
     if (comma == std::string_view::npos) break;
     dims.remove_prefix(comma + 1);
     if (dims.empty()) return std::nullopt;  // trailing comma
@@ -108,9 +112,18 @@ std::string EscapeMlirString(std::string_view s) {
 std::string StableHloCustomCallBuilder::Build() const {
   if (kernel_name_.empty()) throw std::invalid_argument("kernel_name is empty");
   if (results_.empty()) throw std::invalid_argument("custom call needs at least one result");
-  for (auto [in, out] : aliases_)
+  std::vector<bool> used_inputs(operands_.size()), used_outputs(results_.size());
+  for (auto [in, out] : aliases_) {
     if (in < 0 || size_t(in) >= operands_.size() || out < 0 || size_t(out) >= results_.size())
       throw std::invalid_argument("input_output_alias index out of range");
+    if (used_inputs[in] || used_outputs[out])
+      throw std::invalid_argument("input_output_alias must be one-to-one");
+    if (operands_[in].dtype != results_[out].dtype || operands_[in].shape != results_[out].shape)
+      throw std::invalid_argument("input_output_alias " + std::to_string(in) + ":" +
+                                  std::to_string(out) + " requires identical types, got " +
+                                  operands_[in].ToMlir() + " and " + results_[out].ToMlir());
+    used_inputs[in] = used_outputs[out] = true;
+  }
 
   std::vector<std::string> args, arg_names, in_types, out_types, in_layouts, out_layouts;
   for (size_t i = 0; i < operands_.size(); ++i) {

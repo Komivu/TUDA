@@ -2452,6 +2452,7 @@ struct ExtractTpuKernelsPass
       : PassWrapper(other) {}
   explicit ExtractTpuKernelsPass(const ExtractTpuKernelsOptions &o) {
     kernel = o.kernel;
+    mayAlias = o.optimize.mayAlias;
   }
 
   StringRef getArgument() const final { return "tuda-extract-tpu-kernels"; }
@@ -2466,6 +2467,7 @@ struct ExtractTpuKernelsPass
   Option<std::string> kernel{*this, "kernel",
                              llvm::cl::desc("Kernel to extract (needed when "
                                             "the module has several)")};
+  Option<bool> mayAlias{*this, "may-alias", llvm::cl::init(false)};
 
   void runOnOperation() override {
     ModuleOp module = getOperation();
@@ -2598,6 +2600,7 @@ struct ExtractTpuKernelsPass
     for (NamedAttribute a : llvm::to_vector(k->getDiscardableAttrs()))
       k->removeDiscardableAttr(a.getName());
     k.removeAnnotationsAttr();
+    spec->mayAlias |= mayAlias;
     writeKernelSpec(k, *spec);
   }
 };

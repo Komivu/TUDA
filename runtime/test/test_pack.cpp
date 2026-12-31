@@ -92,6 +92,8 @@ TEST(TensorTypeParse) {
   EXPECT_TRUE(!TensorType::Parse("f33[1]"));
   EXPECT_TRUE(!TensorType::Parse("f32[1,]"));
   EXPECT_TRUE(!TensorType::Parse("f32[a]"));
+  EXPECT_TRUE(!TensorType::Parse("f32[-1]"));
+  EXPECT_TRUE(!TensorType::Parse("s32[8,9223372036854775808]"));
 }
 
 TEST(EscapeMlirString) {
@@ -164,6 +166,24 @@ TEST(StableHloRejectsBadInput) {
     StableHloCustomCallBuilder("k").AddResult(*TensorType::Parse("f32[1]")).AddInputOutputAlias(3, 0).Build();
   } catch (const std::invalid_argument&) { threw = true; }
   EXPECT_TRUE(threw);
+}
+
+TEST(StableHloAliasContract) {
+  auto f = *TensorType::Parse("f32[8,128]");
+  auto rejects = [](const StableHloCustomCallBuilder& b) {
+    try { b.Build(); } catch (const std::invalid_argument&) { return true; }
+    return false;
+  };
+  StableHloCustomCallBuilder b("k");
+  b.AddOperand(f).AddOperand(f).AddResult(f).AddResult(f).AddInputOutputAlias(0, 1);
+  auto other = b;
+  EXPECT_TRUE(rejects(other.AddInputOutputAlias(1, 1)));
+  other = b;
+  EXPECT_TRUE(rejects(other.AddInputOutputAlias(0, 0)));
+  EXPECT_TRUE(!rejects(b.AddInputOutputAlias(1, 0)));
+  for (const char* result : {"bf16[8,128]", "f32[128,8]"})
+    EXPECT_TRUE(rejects(StableHloCustomCallBuilder("k").AddOperand(f)
+                        .AddResult(*TensorType::Parse(result)).AddInputOutputAlias(0, 0)));
 }
 
 TUDA_TEST_MAIN()

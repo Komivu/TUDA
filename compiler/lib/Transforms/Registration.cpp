@@ -44,6 +44,10 @@ struct TudaToMosaicOptions : PassPipelineOptions<TudaToMosaicOptions> {
       *this, "fast-math",
       llvm::cl::desc("Also allow rewrites that change rounding"),
       llvm::cl::init(false)};
+  Option<bool> mayAlias{
+      *this, "may-alias",
+      llvm::cl::desc("The custom call wrapper ties an input to a result"),
+      llvm::cl::init(false)};
   Option<int64_t> mergeSteps{
       *this, "merge-steps",
       llvm::cl::desc("Grid steps to merge into one (0: as many as pay)"),
@@ -121,7 +125,7 @@ void registerTudaPasses() {
                     std::vector<std::string>(o.kernel.begin(), o.kernel.end()),
                     o.i1AsI32,
                     OptimizeOptions{o.optLevel, o.fastMath,
-                                    o.vmemLimitBytes, o.mergeSteps}});
+                                    o.vmemLimitBytes, o.mergeSteps, o.mayAlias}});
       });
 #ifdef TUDA_HAVE_MOSAIC
   tpu::registerMosaicSerdePass();

@@ -16,6 +16,7 @@
 #endif
 
 #include <cctype>
+#include <charconv>
 #include <climits>
 #include <cstdio>
 #include <cstdlib>
@@ -32,6 +33,7 @@
 #include <vector>
 
 #include "tuda/kernel_spelling.h"
+#include "tuda/pack/stablehlo_builder.h"
 #include "tune_db.h"
 
 extern char** environ;
@@ -408,75 +410,99 @@ KernelInfo ReadKernelInfo(const std::string& mosaic) {
   return k;
 }
 
-struct Tensor {
-  std::string dtype;
-  std::vector<int64_t> dims;
-};
+using Tensor = tuda::pack::TensorType;
 
-// What libtpu 0.0.55 takes for blocks smaller than the (8, 128) tile, measured
-// on a v5e at rank 2 and 3: all of the array's dimension, or rows that divide the
-// tile's and fill whole 32-bit words (1, 2, 4 of f32; 2, 4, 8 of bf16; 4, 8, 16
-// of s8). tpu-opt does not know the arrays. Only the dimension at fault is
-// quoted: merged grid steps may have made the others larger than in the source.
-void CheckNarrowBlocks(const std::string& mosaic, const KernelInfo& k,
-                       std::vector<Tensor> arrays, const std::vector<Tensor>& results,
-                       const std::vector<std::string>& params) {
-  arrays.insert(arrays.end(), results.begin(), results.end());
+Tensor ParseTensor(const std::string& s) {
+  auto t = Tensor::Parse(s);
+  if (!t) Die("bad tensor type '" + s + "' (expected e.g. f32[32,128])");
+  if (t->shape.size() > 8) Die("tensor rank above 8: " + s);
+  return *t;
+}
+
+// tpu-opt knows the blocks and the driver knows the full arrays. Check their
+// boundary here, before tuda-pack puts an opaque byte string into StableHLO.
+// Dynamic grid extents come before the kernel parameters; scratch is private.
+void CheckSignature(const std::string& mosaic, const KernelInfo& k,
+                    const std::vector<Tensor>& operands, const std::vector<Tensor>& results,
+                    const std::vector<std::string>& params) {
   size_t f = mosaic.find("func.func @" + k.name + "(");
   std::string line = mosaic.substr(f, mosaic.find('\n', f) - f);
   size_t args_end = line.find(") attributes");
-  // The memrefs of the parameters: prefetched ones, blocks, scratch buffers.
   std::vector<std::string> refs;
-  for (size_t p = 0; (p = line.find("memref<", p)) != std::string::npos && p < args_end;) {
-    size_t e = line.find(": ", p);  // of the next parameter
-    refs.push_back(line.substr(p + 7, std::min(e, args_end) - p - 7));
-    p = std::min(e, args_end);
+  for (size_t p = 0; (p = line.find("memref<", p)) < args_end;) {
+    size_t e = std::min(line.find(": ", p), args_end);
+    refs.push_back(line.substr(p + 7, e - p - 7));
+    p = e;
   }
-  int64_t blocks = int64_t(refs.size()) - k.prefetch - k.scratch;
-  if (blocks <= 0 || int64_t(arrays.size()) < blocks) return;
-  for (int64_t b = 0; b < blocks; ++b) {
-    const std::string& ref = refs[k.prefetch + b];
-    const Tensor& a = arrays[arrays.size() - blocks + b];
-    if (ref.find("memory_space<vmem>") == std::string::npos) continue;
+  if (args_end == std::string::npos || k.scratch < 0 || k.prefetch < 0 ||
+      size_t(k.scratch + k.prefetch) > refs.size())
+    Die(k.name + ": cannot read the Mosaic kernel signature");
+  size_t dyn = 0;
+  for (int64_t extent : k.grid) {
+    if (extent != std::numeric_limits<int64_t>::min()) continue;
+    if (dyn >= operands.size() || operands[dyn].dtype != tuda::pack::DType::kS32 ||
+        !operands[dyn].shape.empty())
+      Die(k.name + ": dynamic grid operand " + std::to_string(dyn) + " must be s32[]");
+    ++dyn;
+  }
+  size_t count = refs.size() - k.scratch;
+  if (operands.size() < dyn + k.prefetch || operands.size() + results.size() != dyn + count)
+    Die(k.name + ": expected " + std::to_string(dyn + count) +
+        " tensors including " + std::to_string(dyn) + " dynamic grid and " +
+        std::to_string(k.prefetch) + " prefetch operands, got " + std::to_string(operands.size()) +
+        " operands and " + std::to_string(results.size()) + " results");
+  for (size_t p = 0; p < count; ++p) {
+    size_t i = dyn + p;
+    const Tensor& a = i < operands.size() ? operands[i] : results[i - operands.size()];
+    const std::string& ref = refs[p];
+    std::string param = p < params.size() && !params[p].empty()
+                            ? "'" + params[p] + "'" : "parameter " + std::to_string(p + 1);
     std::vector<int64_t> dims;
     const char* c = ref.c_str();
     while (std::isdigit(static_cast<unsigned char>(*c))) {
       char* end;
       dims.push_back(std::strtoll(c, &end, 10));
-      c = end + (*end == 'x');
+      if (*end != 'x' || dims.back() <= 0) Die(k.name + ": invalid block of " + param);
+      c = end + 1;
     }
+    std::string elem(c, std::strcspn(c, ",>"));
+    // Mosaic integers are signless; signedness is in the operations.
+    auto dtype = tuda::pack::DTypeToMlir(a.dtype);
+    if (dtype.substr(0, 2) == "ui") dtype.remove_prefix(1);
+    if (dtype != elem)
+      Die(k.name + ": " + param + " has Mosaic element type " + elem + ", got " + a.ToMlir());
+    if (a.shape.size() != dims.size())
+      Die(k.name + ": " + param + " has rank " + std::to_string(dims.size()) + ", got " + a.ToMlir());
+    bool whole = p < size_t(k.prefetch) || ref.find("memory_space<any>") != std::string::npos ||
+                 ref.find("memory_space<hbm>") != std::string::npos;
+    if (whole && a.shape != dims)
+      Die(k.name + ": " + param + " requires the full shape " + Tensor{a.dtype, dims}.ToMlir() +
+          ", got " + a.ToMlir());
     size_t r = dims.size();
-    if (r < 2 || a.dims.size() != r) continue;
+    if (r < 2 || ref.find("memory_space<vmem>") == std::string::npos) continue;
+    // Partial VMEM tiles: allow a whole array dimension, or a fraction
+    // of the sublanes that divides a tile and fills whole 32-bit words.
     std::string bits;
     for (const char* t = c; *t && *t != ',' && *t != '>'; ++t)
       if (std::isdigit(static_cast<unsigned char>(*t))) bits += *t;
       else if (!bits.empty()) break;
     int64_t width = std::max(4, std::atoi(bits.c_str()));
     int64_t rows = 256 / width, word = std::max<int64_t>(1, 32 / width);
-    bool lanes = dims[r - 1] < 128 && dims[r - 1] < a.dims[r - 1];
-    bool few = dims[r - 2] < rows && dims[r - 2] < a.dims[r - 2] &&
+    bool lanes = dims[r - 1] < 128 && dims[r - 1] < a.shape[r - 1];
+    bool few = dims[r - 2] < rows && dims[r - 2] < a.shape[r - 2] &&
                (rows % dims[r - 2] || dims[r - 2] % word);
     if (!lanes && !few) continue;
-    size_t p = size_t(k.prefetch + b), d = lanes ? r - 1 : r - 2;
+    size_t d = lanes ? r - 1 : r - 2;
     std::string rule = "a multiple of 128";
     if (!lanes) {
       rule = "a multiple of " + std::to_string(rows);
       for (int64_t n = rows / 2; n >= word; n /= 2) rule += ", " + std::to_string(n);
     }
     Die(k.name + ": the " + (lanes ? "last" : "second-to-last") + " dimension of the block of " +
-        (p < params.size() ? "'" + params[p] + "'" : "parameter " + std::to_string(p + 1)) +
-        " is " + std::to_string(dims[d]) + " and that of its array " + std::to_string(a.dims[d]) +
+        param + " is " + std::to_string(dims[d]) + " and that of its array " +
+        std::to_string(a.shape[d]) +
         ": for this type a VMEM block has " + rule + ", or all of the array's");
   }
-}
-
-Tensor ParseTensor(const std::string& s) {
-  size_t lb = s.find('['), rb = s.rfind(']');
-  if (lb == std::string::npos || rb != s.size() - 1 || lb == 0)
-    Die("bad tensor type '" + s + "' (expected e.g. f32[32,128])");
-  Tensor t{s.substr(0, lb), ParseInts(s.substr(lb + 1, rb - lb - 1))};
-  if (t.dims.size() > 8) Die("tensor rank above 8: " + s);
-  return t;
 }
 
 bool ValidIdentifier(const std::string& s) {
@@ -553,6 +579,20 @@ std::vector<std::string> KernelCirAnnotationAttrs(const std::string& cir,
   return {};
 }
 
+std::pair<int, int> ParseAlias(const std::string& pair) {
+  auto index = [&](std::string_view s) {
+    int n;
+    auto end = s.data() + s.size();
+    auto parsed = std::from_chars(s.data(), end, n);
+    if (parsed.ec != std::errc() || parsed.ptr != end || n < 0)
+      Die("bad alias '" + pair + "' (expected IN:OUT)");
+    return n;
+  };
+  size_t c = pair.find(':');
+  if (c == std::string::npos) Die("bad alias '" + pair + "' (expected IN:OUT)");
+  return {index(pair.substr(0, c)), index(pair.substr(c + 1))};
+}
+
 // alias= pairs ("I:O") of kernel NAME's tpu_global annotation in the CIR text
 // (TUDA_KERNEL("...", "alias=0:0,2:1")). tpu-opt only checks them: they
 // belong to the custom call, so tuda-pack writes them.
@@ -560,12 +600,8 @@ std::vector<std::pair<int, int>> KernelAliases(const std::string& cir, const std
   std::vector<std::pair<int, int>> out;
   for (const std::string& arg : KernelCirAnnotationAttrs(cir, name)) {
     if (arg.rfind("alias=", 0) == 0) {
-      for (const std::string& pair : SplitChar(arg.substr(6), ',')) {
-        size_t c = pair.find(':');
-        if (c == std::string::npos) Die("bad alias '" + pair + "'");
-        out.emplace_back(std::atoi(pair.substr(0, c).c_str()),
-                         std::atoi(pair.substr(c + 1).c_str()));
-      }
+      for (const std::string& pair : SplitChar(arg.substr(6), ','))
+        out.push_back(ParseAlias(pair));
     }
   }
   return out;
@@ -1071,8 +1107,8 @@ std::string HeaderKernel(const std::string& ns, const KernelOut& ko) {
   auto tensors = [](const std::vector<Tensor>& ts) {
     std::ostringstream o;
     for (const Tensor& t : ts) {
-      o << "    {\"" << t.dtype << "\", " << t.dims.size() << ", {";
-      for (size_t i = 0; i < t.dims.size(); ++i) o << (i ? ", " : "") << t.dims[i];
+      o << "    {\"" << tuda::pack::DTypeToXla(t.dtype) << "\", " << t.shape.size() << ", {";
+      for (size_t i = 0; i < t.shape.size(); ++i) o << (i ? ", " : "") << t.shape[i];
       o << "}},\n";
     }
     return o.str();
@@ -1609,6 +1645,22 @@ int main(int argc, char** argv) {
   if (i1_as_i32) addOption("i1-as-i32=true");
   if (kernel_opt) addOption("opt-level=" + std::to_string(kernel_opt));
   if (fast_math) addOption("fast-math=true");
+  // An alias forwarded to tuda-pack is just as real as one in the source:
+  // both the optimizer (DMA hazards) and generated header need to know.
+  std::vector<std::pair<int, int>> extra_aliases;
+  for (size_t i = 0; i < pack_extra.size(); ++i) {
+    const auto& flag = pack_extra[i];
+    if (flag == "--alias") {
+      if (++i == pack_extra.size()) Die("-Xpack --alias requires -Xpack IN:OUT");
+      extra_aliases.push_back(ParseAlias(pack_extra[i]));
+    } else if (flag == "--operand" || flag == "--result" || flag == "--body" ||
+               flag == "--kernel-name" || flag == "--print-backend-config" || flag == "-o") {
+      Die("-Xpack " + flag + " would override the kernel ABI or output; use tuda-pack directly");
+    } else if (flag == "--kernel-metadata" || flag == "--module-name") {
+      ++i;  // a string value can itself look like an option
+    }
+  }
+  if (!extra_aliases.empty()) addOption("may-alias=true");
   if (kernel_opt && merge_steps) addOption("merge-steps=" + std::to_string(merge_steps));
   if (kernel_opt)
     for (size_t i = 0; i + 1 < pack_extra.size(); ++i)
@@ -1642,7 +1694,8 @@ int main(int argc, char** argv) {
     // 3. Mosaic bytecode -> StableHLO tpu_custom_call.
     for (const std::string& o : g.operands) ko.operands.push_back(ParseTensor(o));
     for (const std::string& r : g.results) ko.results.push_back(ParseTensor(r));
-    CheckNarrowBlocks(text, ko.info, ko.operands, ko.results, KernelParamNames(srcText, name));
+    ko.params = KernelParamNames(srcText, name);
+    CheckSignature(text, ko.info, ko.operands, ko.results, ko.params);
     std::string hlo = tmp + "/" + name + ".stablehlo.mlir";
     std::vector<std::string> pk = {pack, "--kernel-name", name, "--body", body,
                                    "--mosaic-version", mosaic_version};
@@ -1651,12 +1704,12 @@ int main(int argc, char** argv) {
     ko.aliases = KernelAliases(cirText, name);
     for (auto [i, o] : ko.aliases)
       pk.insert(pk.end(), {"--alias", std::to_string(i) + ":" + std::to_string(o)});
+    ko.aliases.insert(ko.aliases.end(), extra_aliases.begin(), extra_aliases.end());
     pk.insert(pk.end(), pack_extra.begin(), pack_extra.end());
     pk.insert(pk.end(), {"-o", hlo});
     Run(pk);
     ko.stablehlo = ReadFile(hlo);
     if (emit == "stablehlo") WriteFile(dest(".stablehlo.mlir"), ko.stablehlo);
-    ko.params = KernelParamNames(srcText, name);
     compiled.push_back(std::move(ko));
   }
   if (!header.empty()) WriteFile(header, Header(src, ns, compiled));

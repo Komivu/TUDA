@@ -39,6 +39,8 @@ struct OptimizeOptions {
   int64_t vmemLimitBytes = 0;
   // Grid steps to merge into one; 0: as many as pay, 1: none.
   int64_t mergeSteps = 0;
+  // The wrapper supplies an alias independently of the C++ annotation.
+  bool mayAlias = false;
 };
 // What libtpu allows a kernel on v4 and v5 unless the custom call says more.
 inline constexpr int64_t kDefaultVmemLimitBytes = 16ll * 1024 * 1024;

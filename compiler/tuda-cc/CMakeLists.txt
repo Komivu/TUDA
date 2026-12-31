@@ -3,6 +3,7 @@
 # tools it runs are found next to it, through flags / environment, or at the
 # build-tree paths compiled in here.
 add_executable(tuda-cc tuda-cc.cpp)
+target_link_libraries(tuda-cc PRIVATE tuda_pack)
 target_compile_options(tuda-cc PRIVATE -Wall -Wextra)
 target_include_directories(tuda-cc PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(tuda-cc PRIVATE
@@ -263,6 +264,8 @@ set_tests_properties(sdk.install.standalone_tuda_cc PROPERTIES
 # test/fuzz/mosaic_interp.py and compared with the host C++ build.
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
+  add_test(NAME tuda-cc.signature
+    COMMAND ${Python3_EXECUTABLE} ${_tst}/signature.py $<TARGET_FILE:tuda-cc>)
   # tuda-tune (compiler/tuda-tune): the expression evaluator and enumeration, and
   # build / fake-TPU run / pick / tuda-cc --tune-db on a small kernel.
   add_test(NAME tuda-tune.cpu
