@@ -89,3 +89,18 @@ jobs:
           grep -F 'tpu-opt.lit' tests.txt
           grep -F 'difftest.pallas.vector_add' tests.txt
           ctest --test-dir build --output-on-failure -j 2
+      - name: Check AOT operators with the TorchTPU wheel (no TPU)
+        env:
+          JAX_PLATFORMS: cpu
+        run: |
+          python interop/torchtpu/validate.py build build/torch-kernels --bench
+          # Keep libtpu out of the Pallas reference environment. Test direct
+          # registration first, with no JAX installation in this venv.
+          python -m venv build/torch-env
+          source build/torch-env/bin/activate
+          python -m pip install 'torch==2.15.0+cpu' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'torch_tpu==0.3.0' 'libtpu==0.0.55' numpy
+          python interop/torchtpu/validate.py check build/torch-kernels --backend stablehlo
+          python -m pip install 'jax==0.12.2' 'jaxlib==0.12.2'
+          python interop/torchtpu/test_tuda_torch.py build/runtime/tuda-pack
+          python interop/torchtpu/validate.py check build/torch-kernels --backend jax

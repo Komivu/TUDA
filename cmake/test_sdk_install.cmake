@@ -28,6 +28,7 @@ foreach(p
   "${SDK_DIR}/include/tuda/tuda.h"
   "${SDK_DIR}/include/tuda/ops/ops.h"
   "${SDK_DIR}/include/tuda/runtime/pjrt.h"
+  "${SDK_DIR}/share/tuda/python/tuda_torch.py"
   "${SDK_DIR}/share/tuda/tune/tpu_v6e.json"
   "${SDK_DIR}/lib/cmake/TUDA/TUDAConfig.cmake")
   if(NOT EXISTS "${p}")

@@ -75,6 +75,7 @@ if(TARGET tpu-opt)
 endif()
 
 install(PROGRAMS compiler/tuda-tune/tuda_tune.py DESTINATION bin RENAME tuda-tune)
+install(FILES interop/torchtpu/tuda_torch.py DESTINATION share/tuda/python)
 install(FILES tune/tpu_v5e.json tune/tpu_v6e.json DESTINATION share/tuda/tune)
 install(FILES
   compiler/tuda-tune/tuda_tune.py
@@ -110,6 +111,9 @@ set_tests_properties(sdk.install.cmake_consumer PROPERTIES
 
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_FOUND)
+  add_test(NAME interop.torchtpu
+    COMMAND ${Python3_EXECUTABLE} ${PROJECT_SOURCE_DIR}/interop/torchtpu/test_tuda_torch.py
+            $<TARGET_FILE:tuda-pack>)
   execute_process(COMMAND ${Python3_EXECUTABLE} -c "import numpy"
                   RESULT_VARIABLE _no_numpy OUTPUT_QUIET ERROR_QUIET)
   if(NOT _no_numpy)

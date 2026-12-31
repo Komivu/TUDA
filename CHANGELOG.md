@@ -4,18 +4,26 @@
 
 ### Compiler
 
+- `tuda-cc` checks full tensor counts, dtypes, ranks, dynamic grid scalars,
+  prefetch and whole-buffer shapes against Mosaic. Forwarded `-Xpack --alias`
+  entries reach the optimizer and generated header. The packer rejects
+  conflicting aliases, incompatible tensor types and overflowing dimensions.
+- Keep sufficient VMEM for spills when overlapping copies. Preserve float
+  min/max inputs across DMA waits and avoid reassociating independent products
+  on unroll. Fold wrapped scalar doubling chains and propagate provable loop
+  index alignment. See [hardware regressions](test/fuzz/README.md#hardware-regressions).
 - `tuda-cc --kernel-opt 1..3` enables [device optimization](docs/optimizer.md):
   grid-step merging, DMA pipelining and loop rewrites. Level 0 remains the
   default. Use `--merge-steps 1` to keep the original grid or `--fast-math` to
   allow rounding changes. The C++ JIT accepts these flags through
   `JitKernelSpec::compile_args`. See the [v5e comparison](test/tpu/plain/README.md).
-- Kernels that pass values from one loop iteration to the next in a scratch buffer no
-  longer lose them to a libtpu bug. Before, such a kernel could compute wrong
-  results without an error, at level 0 as well. See
+- Guard against a libtpu bug that drops scratch stores used only by later
+  iterations. Before, such a kernel could compute wrong results without an
+  error, at level 0 as well. See the limits in
   [scratch buffers in loops](docs/conventions.md#scratch-buffers-in-loops).
 - Some kernels that libtpu rejected with "failed to legalize operation
   'arith.select'" compile now: those where both branches of an `if` only pick,
-  slice, join or make constant tiles.
+  slice, join or make constant tiles, or compute small bitwise integer expressions.
 - A `double` constant in a kernel is rounded at compile time. Run-time `double`
   arithmetic is an error with a source line; libtpu used to reject the module.
 - `tuda_tune.py estimate` chooses a configuration by a cost model, without a TPU. The
@@ -23,6 +31,8 @@
   it; before, it ranked candidates by a formula that ignored the kernel.
 - [Optimizer fuzzing](test/fuzz/README.md#the-optimizer) compares output bytes
   in the simulator and on a TPU, or checks v5e compilation offline.
+- CTest now generates ClangIR for the shared primitive source once per run,
+  including filtered runs; Pallas comparisons still run per kernel.
 
 ### Kernel programming
 
@@ -63,6 +73,12 @@
 
 ### PyTorch
 
+- `torch_op(..., backend="stablehlo")` registers a complete TUDA module
+  without JAX using a private TorchTPU binding. The public `jax_op` path
+  remains the default. Both adapters check the packer contract and reject
+  aliases, side effects and collectives. The SDK installs the adapter in
+  `share/tuda/python`. Added CPU export checks, a real TPU validation
+  harness and a W8A8 ConvRot FF2 example with a row-count fallback.
 - `interop/torchtpu/tuda_torch.py` registers a compiled kernel as a PyTorch
   operator through TorchTPU's `jax_op`, and attaches handwritten backward
   passes. See [interop/torchtpu](interop/torchtpu/README.md).

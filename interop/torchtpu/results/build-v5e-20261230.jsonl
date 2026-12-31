@@ -1,0 +1,8 @@
+{"artifact": "vector_add.mlir", "build_ms": 351.0836160000963, "size": 2350}
+{"artifact": "_flash_attention_kernel.mlir", "build_ms": 1030.5079340000702, "size": 6816}
+{"artifact": "_flash_attention_dkv_kernel.mlir", "build_ms": 1019.6643100000529, "size": 6972}
+{"artifact": "_flash_attention_dq_kernel.mlir", "build_ms": 1017.4072499999056, "size": 6390}
+{"artifact": "gate0.mlir", "build_ms": 677.9663699999219, "size": 3355}
+{"artifact": "gate2.mlir", "build_ms": 693.5224090000247, "size": 4231}
+{"artifact": "flash_attention_dit.mlir", "build_ms": 539.2166840001664, "size": 5694}
+{"artifact": "ff2.mlir", "build_ms": 517.6860149999811, "size": 11645}

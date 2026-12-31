@@ -34,7 +34,7 @@ TUDA_PJRT_PLUGIN=/path/to/libtpu.so ./hello_tpu
 
 > **Status: experimental.** Targets v5e and v6e. The standalone executor uses
 > one device. Multi-chip lowering examples are not hardware-validated. A
-> [single-chip v5e run](test/tpu/README.md#release-check-2026-12-22) found
+> [level 2 single-chip v5e run](test/tpu/README.md#compiler-and-torchtpu-review-2026-12-30-utc) found
 > **176/182 byte-identical** to Pallas, one numerical difference and five
 > unavailable Pallas baselines. This suite does not cover every engine kernel.
 
@@ -57,7 +57,7 @@ C++17 kernel
 | Mosaic Dialect | `third_party/mosaic/` | Real OpenXLA `xla/mosaic` dialect built via CMake (provides verification & `mosaic-serde`). |
 | Runtime | `runtime/` | Zero-LLVM C++17 `libtuda_runtime.a`: `tuda_pack`, `tuda_pjrt`, `tuda_graph`, `tuda_plan`, `safetensors`, `JitCompiler`, `BucketedProgram`. |
 | Inference Engine | `engine/` | Standalone `tuda-engine` (`zimage`, `dit-block`, `wan`, `h3`, `attn`), `--bundle` AOT or `--jit` execution, dense / INT8 / varlen / routed / NABLA / dual-cross FlashAttention, W8A8 ConvRot GEMM, fused DiT ops. |
-| PyTorch interop | `interop/torchtpu/` | `tuda_torch.py`: compiled kernels as PyTorch operators through TorchTPU. |
+| PyTorch interop | `interop/torchtpu/` | `tuda_torch.py`: public `jax_op` adapter and experimental direct StableHLO import; attention gradients and W8A8 FF2 examples. |
 | Tuning & Evolution | `compiler/tuda-tune/`, `compiler/tuda-evolve/` | `TUDA_TUNABLE` sweep & tournament runner (`tuda_tune.py`, `auto_tune.py`), CPU Mosaic simulator + cost-model evolution loop (`tuda_evolve.py`), checked-in DBs in `tune/`. |
 
 Stage contracts: [docs/conventions.md](docs/conventions.md) · Optimizer: [docs/optimizer.md](docs/optimizer.md) · ClangIR notes: [docs/cir-findings.md](docs/cir-findings.md) · Dynamic shapes: [docs/dynamic_shapes.md](docs/dynamic_shapes.md) · Execution plans: [docs/tuda-plan.md](docs/tuda-plan.md).
@@ -92,8 +92,11 @@ attention = tuda_torch.torch_op("flash_attention_dit.stablehlo.mlir")
 out = attention(q, k, v)  # tensors on device="tpu"
 ```
 
-This ran on one v5e-1 in eager mode, in an `nn.Module`, under `torch.compile` and
-with a handwritten backward pass. See [setup, results and limits](interop/torchtpu/README.md)
+For a serving environment **without JAX**, use
+`torch_op(path, backend="stablehlo")`. This opt-in path uses a **private**
+TorchTPU registry. Both paths ran on one v5e-1 in eager mode and under
+`torch.compile(fullgraph=True, backend="tpu")`, including hand-written
+causal attention gradients. See [setup, tests and W8A8 results](interop/torchtpu/README.md)
 and [what is still open](docs/torchtpu.md). TUDA is an independent project. It is
 not an official TorchTPU integration, and not affiliated with or endorsed by Google.
 
@@ -304,6 +307,8 @@ paths.
   from byte identity. [Fuzz tests](test/fuzz/README.md) compare host C++
   against the interpreter and TPU, and optimized kernels against
   unoptimized ones; see the documented open cases.
+- [TorchTPU validation](interop/torchtpu/README.md#reproduce) separates
+  CPU export/contract checks from on-device forward, backward and timing.
 
 ## Current C++ Subset Limitations
 

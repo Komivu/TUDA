@@ -86,6 +86,45 @@ dtype and bytes, including zero signs and NaN payloads). A missing output or
 changed tree is an error. `summarize.py` treats unversioned equality reports
 as numerical only. Speed ratios use numerically matching results.
 
+## Compiler and TorchTPU review (2026-12-30 UTC)
+
+[Measurements and exclusions](results_v5e_20261230.json) on a single Colab
+v5e-1 with libtpu 0.0.55. These were development runs, not a release or
+multi-device validation.
+
+* At **level 2**, all 184 differential-test wrappers built. The 182 cases
+  in `kernels.txt` gave **176 byte-identical** results, the same one-ULP
+  `prim_log2` difference and the same five missing Pallas baselines as below.
+  Both convolutions separately matched XLA on the TPU. The final compiler
+  produced byte-identical wrappers for all 184 after the loop alignment fix.
+* [Optimizer regressions](../fuzz/README.md#hardware-regressions): 11/11
+  matched across levels 0 and 2 on TPU and separately in the simulator. Both
+  TPU levels also matched the simulator on the five integer-only cases.
+  The original seven cases gave five byte mismatches and two optimized-only
+  compile failures before the fixes. The other four were found during review.
+* The four sweeps below gave **520/520** byte-identical pairs. 432 had
+  different Mosaic IR. The last two rows use 32 MiB at **both** levels;
+  at the default 16 MiB even level 0 ran out of VMEM on three cases. These
+  ranges include four regression cases; do not add the totals.
+* All [14 plain kernels](plain/README.md) passed the reference tolerances;
+  their levels 0 and 2 and [13 engine pairs](optimizer/engine_kernels.sh)
+  were byte-identical. The engine check compares levels, not model quality.
+* Separate wheel tests: [TorchTPU replay, gradients, benchmarks and limits](../../interop/torchtpu/README.md).
+
+| `opt_fuzz.py gen` family | First seed | Count | VMEM MiB | Different IR |
+| --- | ---: | ---: | ---: | ---: |
+| default (mixed) | 401000 | 160 | 16 | 134 |
+| `--kind grid` | 602400 | 100 | 16 | 84 |
+| `--kind dma` | 505400 | 80 | 32 | 75 |
+| `--kind window` | 610000 | 180 | 32 | 139 |
+
+Use `gen --all --no-sim --seed S --count N --out DIR`, adding the family
+and `--vmem-limit-bytes 33554432` where indicated, then `tpu DIR --strict`.
+Omit `--all` in a fresh directory to select changed IR only. The sweeps used
+JAX/jaxlib 0.12.1. For the Pallas comparison, use the pinned JAX source and
+the [optimized rebuild script](optimizer/rebuild_difftest.py) with level 2
+after running the full compiler CTests.
+
 ## Release check (2026-12-22)
 
 [Machine-readable results, including all 182 cases](results_v5e_20261222.json).

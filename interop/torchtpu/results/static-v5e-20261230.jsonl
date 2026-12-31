@@ -1,0 +1,18 @@
+{"artifact": "_flash_attention_dkv_kernel.mlir", "export": "passed"}
+{"artifact": "_flash_attention_dq_kernel.mlir", "export": "passed"}
+{"artifact": "_flash_attention_kernel.mlir", "export": "passed"}
+{"artifact": "ff2.mlir", "export": "passed"}
+{"artifact": "flash_attention_dit.mlir", "export": "passed"}
+{"artifact": "gate0.mlir", "export": "passed"}
+{"artifact": "gate2.mlir", "export": "passed"}
+{"artifact": "vector_add.mlir", "export": "passed"}
+{"passed": true, "jax_loaded": false}
+{"artifact": "_flash_attention_dkv_kernel.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "_flash_attention_dq_kernel.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "_flash_attention_kernel.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "ff2.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "flash_attention_dit.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "gate0.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "gate2.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"artifact": "vector_add.mlir", "verification": "Verification PASSED (phases: contracts, lowering; 0 error(s), 0 warning(s))"}
+{"passed": true, "jax_loaded": true}

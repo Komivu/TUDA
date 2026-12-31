@@ -1,0 +1,989 @@
+{
+  "date_utc": "2026-12-30",
+  "hardware": "Colab TPU v5e-1",
+  "revision": "local review on 06768b2; includes loop-stores fix from 34b460f",
+  "libtpu": "0.0.55",
+  "jaxlib": "0.12.1",
+  "mosaic_version": 15,
+  "optimizer": {
+    "jax": "0.12.1",
+    "levels": [
+      0,
+      2
+    ],
+    "fast_math": false,
+    "device_passes_before_fixes": [
+      {
+        "seed": 71928,
+        "kind": "window",
+        "status": "mismatch",
+        "bytes": [
+          13442
+        ]
+      },
+      {
+        "seed": 72141,
+        "kind": "window",
+        "status": "mismatch",
+        "bytes": [
+          51628,
+          0
+        ]
+      },
+      {
+        "seed": 202104,
+        "kind": "window",
+        "status": "mismatch",
+        "bytes": [
+          13785
+        ]
+      },
+      {
+        "seed": 202590,
+        "kind": "dma",
+        "status": "rejected",
+        "error": "RESOURCE_EXHAUSTED: E1001: CompileTimeScopedVmemOom:"
+      },
+      {
+        "seed": 230204,
+        "kind": "dma",
+        "status": "mismatch",
+        "bytes": [
+          39
+        ]
+      },
+      {
+        "seed": 300485,
+        "kind": "window",
+        "status": "rejected",
+        "error": "INTERNAL: Mosaic failed to compile TPU kernel with MLIR module name `fuzz` HLO name `name.1`: failed to legalize operation 'arith.select': %13093 = \"arith.select\"(%5122, %177, %179) : (i1, vector<8x128xi32>, vector<8x128xi32>) -> vector<8x128xi32>"
+      },
+      {
+        "seed": 302309,
+        "kind": "window",
+        "status": "mismatch",
+        "bytes": [
+          1504
+        ]
+      }
+    ],
+    "regressions_after_fixes": [
+      {
+        "seed": 71928,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ],
+        "matches_sim": [
+          true,
+          true
+        ]
+      },
+      {
+        "seed": 72141,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0,
+          0
+        ]
+      },
+      {
+        "seed": 202104,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ],
+        "matches_sim": [
+          true,
+          true
+        ]
+      },
+      {
+        "seed": 202590,
+        "kind": "dma",
+        "status": "equal",
+        "bytes": [
+          0
+        ]
+      },
+      {
+        "seed": 230204,
+        "kind": "dma",
+        "status": "equal",
+        "bytes": [
+          0
+        ]
+      },
+      {
+        "seed": 300485,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ],
+        "matches_sim": [
+          true,
+          true
+        ]
+      },
+      {
+        "seed": 302309,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ]
+      },
+      {
+        "seed": 401014,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ],
+        "matches_sim": [
+          true,
+          true
+        ]
+      },
+      {
+        "seed": 401095,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ]
+      },
+      {
+        "seed": 610110,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ],
+        "matches_sim": [
+          true,
+          true
+        ]
+      },
+      {
+        "seed": 610177,
+        "kind": "window",
+        "status": "equal",
+        "bytes": [
+          0
+        ]
+      }
+    ],
+    "regression_simulator": "Both levels simulated and byte-equal in all 11 cases. matches_sim is a TPU-to-simulator check, on integer cases only.",
+    "sweeps": [
+      {
+        "kind": "mixed",
+        "first_seed": 401000,
+        "vmem_mib": 16,
+        "compiled_pairs": 160,
+        "ir_changed_pairs": 134,
+        "byte_equal_pairs": 160,
+        "tpu0_json_sha256": "277b044eca3d44ccd6db3ae08d50b16aa7640bd0d74943e5d962450cd3d525e7"
+      },
+      {
+        "kind": "dma",
+        "first_seed": 505400,
+        "vmem_mib": 32,
+        "compiled_pairs": 80,
+        "ir_changed_pairs": 75,
+        "byte_equal_pairs": 80,
+        "tpu0_json_sha256": "938c171834c496d46cbbca542e0ccabe1f3455fac4e5da074e9954ac39ad0cea"
+      },
+      {
+        "kind": "grid",
+        "first_seed": 602400,
+        "vmem_mib": 16,
+        "compiled_pairs": 100,
+        "ir_changed_pairs": 84,
+        "byte_equal_pairs": 100,
+        "tpu0_json_sha256": "3490014e0de9642bf5c38ed6d8d72d96114827db41caaf497be1c4bf83f14426"
+      },
+      {
+        "kind": "window",
+        "first_seed": 610000,
+        "vmem_mib": 32,
+        "compiled_pairs": 180,
+        "ir_changed_pairs": 139,
+        "byte_equal_pairs": 180,
+        "tpu0_json_sha256": "39cc351da4e1a204a52a9b510b51c213303f2ca7b578b22a5ab5807245d72476"
+      }
+    ],
+    "sweep_notes": "gen --no-sim, then tpu --strict; separate runs with and without --all. 4 of the regression fixtures came from these ranges. The default 16 MiB was insufficient at level 0 for DMA 505448 and 505457 and window 610094; 32 MiB was applied symmetrically for those two sweeps.",
+    "engine": [
+      {
+        "kernel": "fa_4096_1024x1024_exp2",
+        "changed": true,
+        "base_compile_s": 0.51,
+        "opt_compile_s": 0.4,
+        "bit_equal": true,
+        "base_us": 1338.9,
+        "opt_us": 1316.5,
+        "speedup": 1.017
+      },
+      {
+        "kernel": "fa_4096_2048x1024",
+        "changed": true,
+        "base_compile_s": 0.82,
+        "opt_compile_s": 0.84,
+        "bit_equal": true,
+        "base_us": 1248.0,
+        "opt_us": 1240.0,
+        "speedup": 1.006
+      },
+      {
+        "kernel": "fa_4096_512x512",
+        "changed": true,
+        "base_compile_s": 0.16,
+        "opt_compile_s": 0.16,
+        "bit_equal": true,
+        "base_us": 1885.6,
+        "opt_us": 1783.5,
+        "speedup": 1.057
+      },
+      {
+        "kernel": "fa_4608_2304x1536",
+        "changed": true,
+        "base_compile_s": 1.29,
+        "opt_compile_s": 1.29,
+        "bit_equal": true,
+        "base_us": 1650.7,
+        "opt_us": 1647.0,
+        "speedup": 1.002
+      },
+      {
+        "kernel": "gemm_12288_3072_512x512_b2",
+        "changed": true,
+        "base_compile_s": 1.38,
+        "opt_compile_s": 2.82,
+        "bit_equal": true,
+        "base_us": 1055.5,
+        "opt_us": 1042.4,
+        "speedup": 1.013
+      },
+      {
+        "kernel": "gemm_3072_12288_1024x1024_b0",
+        "changed": true,
+        "base_compile_s": 1.47,
+        "opt_compile_s": 1.97,
+        "bit_equal": true,
+        "base_us": 884.8,
+        "opt_us": 876.6,
+        "speedup": 1.009
+      },
+      {
+        "kernel": "gemm_3072_3072_1024x512_b2",
+        "changed": true,
+        "base_compile_s": 0.82,
+        "opt_compile_s": 1.36,
+        "bit_equal": true,
+        "base_us": 276.5,
+        "opt_us": 269.1,
+        "speedup": 1.027
+      },
+      {
+        "kernel": "residual_adaln_128",
+        "changed": false,
+        "base_compile_s": 0.21,
+        "opt_compile_s": 0.21,
+        "bit_equal": true,
+        "base_us": 161.6,
+        "opt_us": 161.6,
+        "speedup": 1.0
+      },
+      {
+        "kernel": "residual_adaln_256",
+        "changed": false,
+        "base_compile_s": 0.39,
+        "opt_compile_s": 0.39,
+        "bit_equal": true,
+        "base_us": 161.5,
+        "opt_us": 161.6,
+        "speedup": 0.999
+      },
+      {
+        "kernel": "residual_adaln_512",
+        "changed": false,
+        "base_compile_s": 0.75,
+        "opt_compile_s": 0.76,
+        "bit_equal": true,
+        "base_us": 164.3,
+        "opt_us": 164.3,
+        "speedup": 1.0
+      },
+      {
+        "kernel": "rmsnorm_rope_128",
+        "changed": true,
+        "base_compile_s": 0.07,
+        "opt_compile_s": 0.09,
+        "bit_equal": true,
+        "base_us": 112.9,
+        "opt_us": 99.5,
+        "speedup": 1.135
+      },
+      {
+        "kernel": "rmsnorm_rope_256",
+        "changed": true,
+        "base_compile_s": 0.11,
+        "opt_compile_s": 0.12,
+        "bit_equal": true,
+        "base_us": 90.9,
+        "opt_us": 91.0,
+        "speedup": 0.999
+      },
+      {
+        "kernel": "rmsnorm_rope_512",
+        "changed": false,
+        "base_compile_s": 0.19,
+        "opt_compile_s": 0.19,
+        "bit_equal": true,
+        "base_us": 92.0,
+        "opt_us": 91.9,
+        "speedup": 1.001
+      }
+    ],
+    "plain": [
+      {
+        "kernel": "softmax",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 2.5198210700256384e-07,
+          "opt": 2.5198210700256384e-07,
+          "fast": 2.5198210700256384e-07,
+          "pallas": 2.5198210700256384e-07
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 417.6,
+          "opt": 416.6,
+          "fast": 416.5,
+          "pallas": 416.5,
+          "xla": 777.7
+        },
+        "spread": {
+          "plain": 0.001,
+          "opt": 0.002,
+          "fast": 0.001,
+          "pallas": 0.001,
+          "xla": 0.002
+        }
+      },
+      {
+        "kernel": "rmsnorm",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 1.6603135690343992e-07,
+          "opt": 1.6603135690343992e-07,
+          "fast": 2.2137514253791991e-07,
+          "pallas": 1.6603135690343992e-07
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 418.4,
+          "opt": 417.6,
+          "fast": 417.3,
+          "pallas": 417.3,
+          "xla": 597.2
+        },
+        "spread": {
+          "plain": 0.001,
+          "opt": 0.001,
+          "fast": 0.002,
+          "pallas": 0.002,
+          "xla": 0.002
+        }
+      },
+      {
+        "kernel": "swiglu",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0049504950495049506,
+          "opt": 0.0049504950495049506,
+          "fast": 0.0049504950495049506,
+          "pallas": 0.0049504950495049506
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 557.6,
+          "opt": 556.8,
+          "fast": 556.8,
+          "pallas": 557.1,
+          "xla": 547.1
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.001,
+          "fast": 0.002,
+          "pallas": 0.001,
+          "xla": 0.002
+        }
+      },
+      {
+        "kernel": "adam",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 6.502350534694786e-08,
+          "opt": 6.502350534694786e-08,
+          "fast": 0.0,
+          "pallas": 6.502350534694786e-08
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 724.2,
+          "opt": 723.2,
+          "fast": 722.0,
+          "pallas": 722.2,
+          "xla": 726.4
+        },
+        "spread": {
+          "plain": 0.003,
+          "opt": 0.003,
+          "fast": 0.001,
+          "pallas": 0.002,
+          "xla": 0.002
+        }
+      },
+      {
+        "kernel": "attention",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0015060240963855422,
+          "opt": 0.0015060240963855422,
+          "fast": 0.0015060240963855422,
+          "tuned": 0.0030120481927710845,
+          "pallas": 0.0015060240963855422
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 142.1,
+          "opt": 139.7,
+          "fast": 139.8,
+          "tuned": 106.6,
+          "pallas": 140.8,
+          "xla": 432.2
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.002,
+          "fast": 0.001,
+          "tuned": 0.065,
+          "pallas": 0.002,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "cross_entropy",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 3.2353092157567323e-07,
+          "opt": 3.2353092157567323e-07,
+          "fast": 3.2353092157567323e-07,
+          "pallas": 3.2353092157567323e-07
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 368.1,
+          "opt": 368.1,
+          "fast": 368.2,
+          "pallas": 368.3,
+          "xla": 816.2
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.001,
+          "fast": 0.002,
+          "pallas": 0.001,
+          "xla": 0.002
+        }
+      },
+      {
+        "kernel": "rope",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0,
+          "opt": 0.0,
+          "fast": 0.0,
+          "tuned": 0.0,
+          "pallas": 0.0
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 135.8,
+          "opt": 114.9,
+          "fast": 114.8,
+          "tuned": 113.5,
+          "pallas": 134.8,
+          "xla": 150.6
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.002,
+          "fast": 0.003,
+          "tuned": 0.002,
+          "pallas": 0.002,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "black_scholes",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 5.243055311087699e-07,
+          "opt": 5.243055311087699e-07,
+          "fast": 5.243055311087699e-07,
+          "pallas": 5.243055311087699e-07
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 413.2,
+          "opt": 412.7,
+          "fast": 412.7,
+          "pallas": 412.8,
+          "xla": 1012.2
+        },
+        "spread": {
+          "plain": 0.001,
+          "opt": 0.0,
+          "fast": 0.002,
+          "pallas": 0.002,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "mandelbrot",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0,
+          "opt": 0.0,
+          "fast": 0.0,
+          "tuned": 0.0,
+          "pallas": 0.0
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 1011.4,
+          "opt": 277.7,
+          "fast": 277.5,
+          "tuned": 204.4,
+          "pallas": 1011.1,
+          "xla": 1750.7
+        },
+        "spread": {
+          "plain": 0.001,
+          "opt": 0.001,
+          "fast": 0.001,
+          "tuned": 0.001,
+          "pallas": 0.001,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "jacobi",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0,
+          "opt": 0.0,
+          "fast": 0.0,
+          "tuned": 0.0,
+          "pallas": 0.0
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 462.1,
+          "opt": 369.1,
+          "fast": 369.0,
+          "tuned": 284.4,
+          "pallas": 460.9,
+          "xla": 1451.2
+        },
+        "spread": {
+          "plain": 0.001,
+          "opt": 0.001,
+          "fast": 0.001,
+          "tuned": 0.002,
+          "pallas": 0.003,
+          "xla": 0.002
+        }
+      },
+      {
+        "kernel": "nbody",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 3.458172196918008e-07,
+          "opt": 3.458172196918008e-07,
+          "fast": 3.458172196918008e-07,
+          "tuned": 2.593629147688506e-07,
+          "pallas": 3.458172196918008e-07
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 688.5,
+          "opt": 688.9,
+          "fast": 519.3,
+          "tuned": 234.6,
+          "pallas": 695.3,
+          "xla": 1566.9
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.003,
+          "fast": 0.001,
+          "tuned": 0.002,
+          "pallas": 0.002,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "kmeans",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0,
+          "opt": 0.0,
+          "fast": 0.0,
+          "tuned": 0.0,
+          "pallas": 0.0
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 138.9,
+          "opt": 139.6,
+          "fast": 139.7,
+          "tuned": 87.7,
+          "pallas": 138.7,
+          "xla": 130.2
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.001,
+          "fast": 0.002,
+          "tuned": 0.002,
+          "pallas": 0.002,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "cumsum",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 4.154002727795125e-06,
+          "opt": 4.154002727795125e-06,
+          "fast": 4.154002727795125e-06,
+          "pallas": 4.154002727795125e-06
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 212.3,
+          "opt": 209.3,
+          "fast": 209.1,
+          "pallas": 211.3,
+          "xla": 1077.9
+        },
+        "spread": {
+          "plain": 0.002,
+          "opt": 0.002,
+          "fast": 0.003,
+          "pallas": 0.002,
+          "xla": 0.001
+        }
+      },
+      {
+        "kernel": "fir",
+        "floor_us": 89.5,
+        "error": {
+          "plain": 0.0,
+          "opt": 0.0,
+          "fast": 0.0,
+          "tuned": 2.269239348701076e-07,
+          "pallas": 0.0
+        },
+        "ok": true,
+        "opt_bits_equal": true,
+        "us": {
+          "plain": 1266.1,
+          "opt": 984.4,
+          "fast": 984.3,
+          "tuned": 438.6,
+          "pallas": 1016.9,
+          "xla": 3124.5
+        },
+        "spread": {
+          "plain": 0.003,
+          "opt": 0.001,
+          "fast": 0.003,
+          "tuned": 0.001,
+          "pallas": 0.003,
+          "xla": 0.001
+        }
+      }
+    ]
+  },
+  "pallas": {
+    "jax": "e3ce09b32da764de1958f3e19bdfae80b67b3fcc",
+    "pallas_serde_override": 20,
+    "comparison_version": 2,
+    "tuda_kernel_opt": 2,
+    "compiled_tuda_wrappers": 184,
+    "single_device_cases": 182,
+    "byte_equal_to_pallas": [
+      "flash_attention:_flash_attention_kernel",
+      "flash_attention_ab:_flash_attention_kernel",
+      "flash_attention_bf16:_flash_attention_kernel",
+      "flash_attention_causal:_flash_attention_kernel",
+      "flash_attention_segment_ids:_flash_attention_kernel",
+      "jax_double:double_kernel",
+      "jax_gmm:kernel",
+      "jax_matmul:matmul_kernel",
+      "jax_matmul_bf16:matmul_kernel",
+      "jax_paged_attention:paged_flash_attention_kernel_inline_seq_dim",
+      "jax_philox:kernel",
+      "jax_ragged_paged_attention:ragged_paged_attention_kernel",
+      "jax_splash:splash_mha_fwd_no_residuals",
+      "jax_tgmm:kernel",
+      "jax_threefry:kernel",
+      "dma_copy:dma_copy",
+      "dma_double_buffer:dma_double_buffer",
+      "dma_sync:dma_sync",
+      "dyn_slice:dyn_slice",
+      "early_return:early_return",
+      "flash_attention_bwd:_flash_attention_dkv_kernel",
+      "flash_attention_bwd:_flash_attention_dq_kernel",
+      "flash_attention_bwd:_flash_attention_kernel",
+      "for_continue:for_continue",
+      "goto_out:goto_out",
+      "jax_splash_bwd:splash_mha_dkv_no_residuals",
+      "jax_splash_bwd:splash_mha_dq_no_residuals",
+      "jax_splash_bwd:splash_mha_fwd_residuals",
+      "matmul_acc:matmul_acc",
+      "matmul_bf16:matmul_bf16",
+      "nd_block:nd_block",
+      "prefetch_gather:prefetch_gather",
+      "scoped:scoped",
+      "scoped_ret:scoped_ret",
+      "smem_scale:smem_scale",
+      "switch_chain:switch_chain",
+      "switch_fall:switch_fall",
+      "vector_add:vector_add",
+      "while_acc:while_acc",
+      "while_break:while_break",
+      "prim_abs:p_abs",
+      "prim_abs_int:p_abs_int",
+      "prim_add_scalar:p_add_scalar",
+      "prim_approx_top_k4:p_approx_top_k4",
+      "prim_argmax:p_argmax",
+      "prim_argmin:p_argmin",
+      "prim_atan2:p_atan2",
+      "prim_bitcast_convert:p_bitcast_convert",
+      "prim_broadcast3:p_broadcast3",
+      "prim_broadcast_row:p_broadcast_row",
+      "prim_ceil:p_ceil",
+      "prim_clamp:p_clamp",
+      "prim_clamp_int:p_clamp_int",
+      "prim_clz:p_clz",
+      "prim_concatenate:p_concatenate",
+      "prim_concatenate_rows:p_concatenate_rows",
+      "prim_convert_bf16_f32:p_convert_bf16_f32",
+      "prim_convert_bf16_s32:p_convert_bf16_s32",
+      "prim_convert_bool_f32:p_convert_bool_f32",
+      "prim_convert_f32_bf16:p_convert_f32_bf16",
+      "prim_convert_f32_s32:p_convert_f32_s32",
+      "prim_convert_f32_u32:p_convert_f32_u32",
+      "prim_convert_s32_f32:p_convert_s32_f32",
+      "prim_convert_s32_s8:p_convert_s32_s8",
+      "prim_convert_s8_s32:p_convert_s8_s32",
+      "prim_convert_u32_f32:p_convert_u32_f32",
+      "prim_copy_e2m1:p_copy_e2m1",
+      "prim_copy_e4m3:p_copy_e4m3",
+      "prim_copy_e5m2:p_copy_e5m2",
+      "prim_copy_f16:p_copy_f16",
+      "prim_copy_i4:p_copy_i4",
+      "prim_core_map:p_core_map",
+      "prim_core_map1:p_core_map1",
+      "prim_cos:p_cos",
+      "prim_cvt_e4m3_f32:p_cvt_e4m3_f32",
+      "prim_cvt_e5m2_f32:p_cvt_e5m2_f32",
+      "prim_cvt_f16_f32:p_cvt_f16_f32",
+      "prim_cvt_f32_e4m3:p_cvt_f32_e4m3",
+      "prim_cvt_f32_e5m2:p_cvt_f32_e5m2",
+      "prim_cvt_f32_f16:p_cvt_f32_f16",
+      "prim_cvt_f32_i4:p_cvt_f32_i4",
+      "prim_cvt_i4_f32:p_cvt_i4_f32",
+      "prim_debug_check:p_debug_check",
+      "prim_debug_print:p_debug_print",
+      "prim_debug_print2:p_debug_print2",
+      "prim_delay:p_delay",
+      "prim_dma_sem_2d:p_dma_sem_2d",
+      "prim_dot_bf16:p_dot_bf16",
+      "prim_dot_highest:p_dot_highest",
+      "prim_dot_int8:p_dot_int8",
+      "prim_dot_tn:p_dot_tn",
+      "prim_dynamic_slice:p_dynamic_slice",
+      "prim_emit_pipeline_b2:p_emit_pipeline_b2",
+      "prim_emit_pipeline_b3:p_emit_pipeline_b3",
+      "prim_empty_ref:p_empty_ref",
+      "prim_erf:p_erf",
+      "prim_erf_inv:p_erf_inv",
+      "prim_exp2:p_exp2",
+      "prim_floor:p_floor",
+      "prim_fmuladd:p_fmuladd",
+      "prim_has_memory_space:p_has_memory_space",
+      "prim_integer_pow:p_integer_pow",
+      "prim_integer_pow_neg:p_integer_pow_neg",
+      "prim_iota_lanes:p_iota_lanes",
+      "prim_is_finite:p_is_finite",
+      "prim_log1p:p_log1p",
+      "prim_logistic:p_logistic",
+      "prim_matmul_batched:p_matmul_batched",
+      "prim_mulhi:p_mulhi",
+      "prim_mulhi_u:p_mulhi_u",
+      "prim_multiple_of:p_multiple_of",
+      "prim_mxu_fifo:p_mxu_fifo",
+      "prim_mxu_fifo_reuse:p_mxu_fifo_reuse",
+      "prim_neg:p_neg",
+      "prim_neg_int:p_neg_int",
+      "prim_nextafter:p_nextafter",
+      "prim_not:p_not",
+      "prim_one_minus_square:p_one_minus_square",
+      "prim_pack_elementwise:p_pack_elementwise",
+      "prim_pad:p_pad",
+      "prim_pad_both:p_pad_both",
+      "prim_pad_rows:p_pad_rows",
+      "prim_polynomial:p_polynomial",
+      "prim_population_count:p_population_count",
+      "prim_pow:p_pow",
+      "prim_prng:p_prng",
+      "prim_reciprocal:p_reciprocal",
+      "prim_reciprocal_approx:p_reciprocal_approx",
+      "prim_reduce_and:p_reduce_and",
+      "prim_reduce_max_rows:p_reduce_max_rows",
+      "prim_reduce_max_rows_keep:p_reduce_max_rows_keep",
+      "prim_reduce_min:p_reduce_min",
+      "prim_reduce_min_int:p_reduce_min_int",
+      "prim_reduce_or:p_reduce_or",
+      "prim_reduce_precision:p_reduce_precision",
+      "prim_reduce_sum_all:p_reduce_sum_all",
+      "prim_reduce_sum_rows:p_reduce_sum_rows",
+      "prim_reshape:p_reshape",
+      "prim_roll:p_roll",
+      "prim_roll_sublane:p_roll_sublane",
+      "prim_round:p_round",
+      "prim_round_even:p_round_even",
+      "prim_rsqrt:p_rsqrt",
+      "prim_select_n:p_select_n",
+      "prim_sem_array:p_sem_array",
+      "prim_semaphore_read:p_semaphore_read",
+      "prim_shift_right_arithmetic:p_shift_right_arithmetic",
+      "prim_sign:p_sign",
+      "prim_sign_int:p_sign_int",
+      "prim_sin:p_sin",
+      "prim_slice:p_slice",
+      "prim_slice_rows:p_slice_rows",
+      "prim_split:p_split",
+      "prim_sqrt:p_sqrt",
+      "prim_square:p_square",
+      "prim_square_int:p_square_int",
+      "prim_squeeze_expand:p_squeeze_expand",
+      "prim_stack:p_stack",
+      "prim_stochastic_round:p_stochastic_round",
+      "prim_strided_store:p_strided_store",
+      "prim_take_along:p_take_along",
+      "prim_tan:p_tan",
+      "prim_tanh:p_tanh",
+      "prim_tile:p_tile",
+      "prim_tile_rows:p_tile_rows",
+      "prim_top_k1:p_top_k1",
+      "prim_top_k4:p_top_k4",
+      "prim_touch:p_touch",
+      "prim_trace_value:p_trace_value",
+      "prim_transpose:p_transpose",
+      "prim_transpose3:p_transpose3",
+      "prim_transpose3_minor:p_transpose3_minor",
+      "prim_transpose_bf16:p_transpose_bf16",
+      "prim_unpack_elementwise:p_unpack_elementwise",
+      "prim_unstack:p_unstack",
+      "prim_where_scalar:p_where_scalar"
+    ],
+    "not_equal": [
+      {
+        "variant": "prim_log2",
+        "kernel": "p_log2",
+        "pallas_compile_s": 0.03828269900009218,
+        "custom_calls": [
+          "p_log2"
+        ],
+        "accepted": true,
+        "tuda_compile_s": 0.03343796900003326,
+        "comparison_version": 2,
+        "bitwise_equal": false,
+        "numerically_equal": false,
+        "max_abs_err": 4.76837158203125e-07,
+        "ref_scale": 10.136119842529297
+      }
+    ],
+    "baseline_unavailable": {
+      "prim_conv": "requires libtpu >= 0.1.0",
+      "prim_conv1d": "requires libtpu >= 0.1.0",
+      "prim_cvt_e2m1_f32": "Pallas FP4 unpack failed on v5e",
+      "prim_cvt_f32_e2m1": "Pallas FP4 conversion not supported on v5e",
+      "prim_vmem_shared": "Pallas scratch allocation in VMEM_SHARED not supported"
+    },
+    "separate_xla_device_checks": [
+      {
+        "variant": "prim_conv",
+        "kernel": "p_conv",
+        "accepted": true,
+        "reference": "xla-device-default-precision",
+        "cpu_f32": {
+          "comparison_version": 2,
+          "bitwise_equal": false,
+          "numerically_equal": false,
+          "max_abs_err": 0.10364151000976562,
+          "ref_scale": 37.12983703613281
+        },
+        "comparison_version": 2,
+        "bitwise_equal": true,
+        "numerically_equal": true,
+        "max_abs_err": 0.0,
+        "ref_scale": 37.102901458740234
+      },
+      {
+        "variant": "prim_conv1d",
+        "kernel": "p_conv1d",
+        "accepted": true,
+        "reference": "xla-device-default-precision",
+        "cpu_f32": {
+          "comparison_version": 2,
+          "bitwise_equal": false,
+          "numerically_equal": false,
+          "max_abs_err": 0.26470470428466797,
+          "ref_scale": 76.16287994384766
+        },
+        "comparison_version": 2,
+        "bitwise_equal": true,
+        "numerically_equal": true,
+        "max_abs_err": 0.0,
+        "ref_scale": 76.21855163574219
+      }
+    ]
+  }
+}

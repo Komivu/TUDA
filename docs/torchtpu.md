@@ -3,15 +3,58 @@
 TUDA is an independent project. Nothing here is a supported PyTorch backend, a
 Google endorsement or a claim of parity with Kiln.
 
-There are two routes from a compiled TUDA kernel into TorchTPU:
+Two routes work today without a TorchTPU fork. A third is a possible C++
+experiment, not a requirement for either Python adapter.
 
-| Route | Status |
-| --- | --- |
-| `torch.tpu.pallas.jax_op`, a public Python interface that TorchTPU marks as experimental at run time | **Works.** Measured on one v5e-1 on 2026-12-22: [adapter, setup and results](../interop/torchtpu/README.md) |
-| `BuildMosaicCustomCall`, an internal C++ helper | Proposal, not tried. The rest of this page describes it. |
+| Entry point | Artifact | Status |
+| --- | --- | --- |
+| `torch.tpu.pallas.jax_op` | JAX FFI export of the same backend config | **Default**, public API; the 0.3.0 wheel warns it is experimental |
+| `tpu_torch_pallas.register_custom_kernel` | The complete, unchanged StableHLO module | **Opt-in** `backend="stablehlo"`, private API; no JAX needed |
+| `BuildMosaicCustomCall` | Raw serialized Mosaic | Private C++ helper, not exercised here |
 
-Use the first one. The second would avoid JAX in the PyTorch process, but it
-depends on an interface that still changes and supports a single result.
+[Run the examples and benchmarks](../interop/torchtpu/README.md). The two
+adapters were measured with the **0.3.0 wheel**, not a source build from
+`main`. For the source-level review, see TorchTPU at
+[`a178ed5`](https://github.com/google-pytorch/torch_tpu/tree/a178ed5d35d2e6fada086dcd065a26f75e39052e):
+the [Python binding](https://github.com/google-pytorch/torch_tpu/blob/a178ed5d35d2e6fada086dcd065a26f75e39052e/csrc/internal/pallas/pallas_py.cc)
+takes a name, key, serialized module and output descriptors. The
+[registry](https://github.com/google-pytorch/torch_tpu/blob/a178ed5d35d2e6fada086dcd065a26f75e39052e/csrc/ops/custom_kernels.cc)
+parses the module, specializes the function and imports it into the graph.
+This is not the precompiled-kernel C++ helper below.
+
+TUDA hashes the original module for the registry key, creates output descriptors
+once on the meta device, and registers a functional `torch.library.custom_op`
+with a fake implementation. Input and output types, order, layouts, aliases and
+effects matter: extracting only the body from an arbitrary graph would silently
+drop its other operations. The reader is deliberately restricted to the
+single-call format emitted by the packer. Do not use it to vet untrusted code.
+
+## Smallest upstream proposal
+
+**Suggested issue title:** Support importing static, functional StableHLO custom
+kernels without a JAX dependency.
+
+* **User problem:** a kernel already compiled to a single StableHLO `@main`
+  currently needs another JAX export to use the documented path, or a private
+  registry binding. The latter works in TorchTPU 0.3.0 but is not an API contract.
+* **Ask:** would maintainers accept a small public adapter over the existing
+  registry, taking a trusted module, operator name and fixed tensor specs?
+  Keep TUDA, other producers and their toolchains out of TorchTPU. Validate the
+  real module signature on import, not by copying TUDA's text reader.
+* **First tests:** an upstream-owned fixture with two inputs, a second fixture
+  with multiple results, A/B/A replay, dtype/shape errors, name/key collisions,
+  fake tensors, export, full-graph compile, and a registered backward. Start
+  with one device and no effects, donation, collectives or dynamic dimensions.
+* **Evidence:** [reproducer](../interop/torchtpu/validate.py) and
+  [same-math W8A8 comparison](../interop/torchtpu/convrot.py). A successful
+  static verifier run does not verify the opaque Mosaic program, and timings on
+  one shape do not justify replacing Kiln or the stock attention implementation.
+
+This is a discussion draft, not a filed issue or an upstream commitment. Follow
+[TorchTPU's contribution process](https://github.com/google-pytorch/torch_tpu/blob/main/CONTRIBUTING.md)
+before proposing nontrivial changes. In particular, agree on a use case and
+owner first. If the registry is not intended for external consumers, the public
+`jax_op` adapter remains usable independently.
 
 ## The C++ route: boundary
 
@@ -30,7 +73,7 @@ operator. This is not a public extension ABI. Recheck the helper and
 [its tests](https://github.com/google-pytorch/torch_tpu/blob/e022828744241003900b15ce43c24332b757609b/csrc/experimental/precompiled_kernels/mosaic_custom_call_test.cc)
 against the consumer revision.
 
-## First fixture: one stateless kernel
+### C++ fixture: one stateless kernel
 
 From a full TUDA compiler build on Linux:
 
@@ -44,7 +87,7 @@ build/runtime/tuda-pack --kernel-name vector_add --body build/interop/add.mosaic
 ctest --test-dir build -R '^tuda-cc.vector_add.same_as_tools$' --no-tests=error
 ```
 
-Only `add.mosaic.bc` is the payload. Do not pass StableHLO text, a Base64
+For this C++ helper only, `add.mosaic.bc` is the payload. Do not pass StableHLO text, a Base64
 string, unversioned Mosaic IR or a PJRT executable. The second command creates
 an independent TUDA wrapper for comparison. The CTest checks TUDA's packaging,
 not TorchTPU execution. The [v5e smoke run](../test/tpu/README.md#release-check-2026-12-22)
@@ -59,18 +102,7 @@ accepts the chosen serde version before extending the experiment. Exercise two
 distinct inputs, then the first again; compare every element against PyTorch
 and a TUDA execution. An unsupported version should fail explicitly.
 
-## What would warrant upstream adoption?
-
-1. Report the fixture result, **including failures**, with TUDA and TorchTPU
-   revisions, TPU generation, libtpu build, dtype, shape and layout. For the
-   C++ route no such measurement exists yet.
-2. Benchmark one useful supported workload, e.g. W8A8 ConvRot FF2, with the
-   same math, packing, precision, shape and VMEM budget. Compare matched tiles
-   and separately tuned tiles. Separate artifact generation, cold backend
-   compile, warm cache load, device execution and end-to-end p50/p95 latency.
-   Include numerical error, memory use and a fallback for unsupported shapes.
-3. Discuss the smallest maintainable consumer-side change with maintainers
-   before proposing code. Follow [TorchTPU's contribution process](https://github.com/google-pytorch/torch_tpu/blob/main/CONTRIBUTING.md)
-   (issue first for nontrivial changes, CLA, focused tests and review).
-   A useful first outcome is a reproducible interoperability test, not
-   replacing Kiln or adding a full toolchain to TorchTPU's build.
+Before proposing this lower-level route, record the exact consumer revision,
+serde compatibility and failures. Separate artifact generation, cold compilation,
+warm cache loads, device time and end-to-end latency. A benchmark of the Python
+registry is not evidence that the HLO helper works.
