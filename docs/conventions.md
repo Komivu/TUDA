@@ -302,6 +302,16 @@ Pinned upstreams (verified 2026-12-17):
   * a `goto` into a `switch` case or into a `for` condition or step is an
     error.
 
+### Scalar address alignment
+
+An address can be aligned even when libtpu cannot prove it. Unflagged i32
+doublings fold with modular arithmetic: 32 doublings add zero to any index,
+not a shift by the bit width. For `scf.while` (including descending C++ loops)
+the compiler can annotate an address index with `tpu.assume_multiple` if the
+initial value and a constant additive step share a power of two. That divisor
+also divides 2³², so the proof survives wraparound. Unknown steps, conditional
+updates and non-identity condition forwarding do not get this hint.
+
 ### Scratch buffers in loops
 
 libtpu 0.0.55 drops a store to a scratch buffer that only a later iteration reads:
@@ -407,6 +417,19 @@ the one given to `tuda-pack`) adds passes between CIR-to-Mosaic conversion and
   [optimizer rules and limits](optimizer.md).
 
 ## 3. Serialization (`mosaic-serde`) and the custom call
+
+Before packaging, `tuda-cc` checks the full-array ABI against the emitted
+Mosaic signature. The order is one `s32[]` per dynamic grid extent, prefetched
+operands, then block operands and results. Scratch is not a call argument.
+All tensor ranks and element types must match (Mosaic integers are signless).
+Prefetch, AnyRef and HbmRef require their exact shapes. A window's block need
+not be the full array. This check cannot prove which block parameters are
+outputs, the bounds of custom index maps or safe access to partial tiles.
+
+Use the source `alias=` annotation or `-Xpack --alias -Xpack IN:OUT`.
+The latter applies to all selected kernels. Each alias must pair one distinct
+operand with one distinct result of identical type and shape. A standalone
+`tuda-pack` cannot retroactively tell earlier optimizer passes about aliases.
 
 * Serialize like jax `_lower_mosaic_module_to_asm`: run the real Mosaic
   `mosaic-serde{serialize=true target-version=N}` pass (every non-module op renamed to

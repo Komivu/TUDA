@@ -454,3 +454,32 @@ func.func @split_select(%x: vector<8x128xf32>, %y: vector<8x128xf32>) -> vector<
   }
   return %r : vector<8x128xf32>
 }
+
+// -----
+
+// Independent factors from different rows: libtpu reassociates the unrolled
+// chain, even when it has no neutral start. Window seed 302309.
+// CHECK-LABEL: func.func @row_product(
+// CHECK:         scf.for %{{.*}} = %c0_i32 to %c16_i32 step %c1_i32
+// CHECK:           arith.mulf
+// CHECK-NEXT:      scf.yield
+// FAST-LABEL: func.func @row_product(
+// FAST-NOT:      scf.for
+// FAST-COUNT-16: arith.mulf
+// FAST:          return
+!input = memref<128x128xf32, #tpu.memory_space<vmem>>
+func.func @row_product(%x: !input, %init: vector<8x128xf32>) -> vector<8x128xf32> {
+  %c0 = arith.constant 0 : i32
+  %c1 = arith.constant 1 : i32
+  %c8 = arith.constant 8 : i32
+  %c16 = arith.constant 16 : i32
+  %z = arith.constant 0 : index
+  %r = scf.for %i = %c0 to %c16 step %c1 iter_args(%t = %init) -> (vector<8x128xf32>) : i32 {
+    %idx = arith.muli %i, %c8 : i32
+    %row = arith.index_cast %idx : i32 to index
+    %v = vector.load %x[%row, %z] : !input, vector<8x128xf32>
+    %m = arith.mulf %v, %t : vector<8x128xf32>
+    scf.yield %m : vector<8x128xf32>
+  }
+  return %r : vector<8x128xf32>
+}

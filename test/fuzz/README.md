@@ -60,22 +60,41 @@ JAX_PLATFORMS=cpu python3 test/fuzz/opt_fuzz.py tpu /tmp/large --compile-only
 `aot0.json`, `level0_rejected` means the baseline failed; `rejected` means
 only the optimized build failed. Omit this flag on a TPU to compare bytes.
 
-Level 0 can be the wrong one: libtpu 0.0.55 used to [drop a store in a
-loop](../../docs/conventions.md#scratch-buffers-in-loops) of mixed seeds 71928, 72141
-and 202104, which level 2 unrolls. To see which level is wrong, compare both with
-`mosaic_sim.simulate`.
+### Hardware regressions
 
-Open at level 2, both in kernels with DMAs: seed 230204 (`--kind dma`) flushes
-denormals and NaN payloads that level 0 keeps, and mixed seed 202590, whose buffers
-take 15 of the 16 MiB of VMEM, no longer fits.
+```sh
+# On the build host (keep the gen.json, including the simulator hashes)
+python3 test/fuzz/opt_fuzz.py gen --regressions --jobs 2 --out /tmp/reg
+# On the TPU host
+JAX_PLATFORMS=tpu python3 test/fuzz/opt_fuzz.py tpu /tmp/reg --strict
+```
 
-Window seed 302309 differs because libtpu regroups a product of 17 factors that level 2
-unrolls. The levels agree with
-`LIBTPU_INIT_ARGS=--xla_jf_accumulation_reassociation=false`.
+This suite compares even pairs where the optimizer now chooses to do nothing.
+`--strict` treats a failure of *either* build as a failure. Without it, a
+partial set of baseline rejections is still reported but does not fail a
+random sweep. An empty selection is an error. For integer-only simulated cases
+the device outputs must also match the simulator's byte fingerprints. For
+floating point, agreement between levels alone is **not** a numerical oracle.
 
-libtpu also still rejects some kernels with "failed to legalize operation
-'arith.select'": an `if` whose branches leave some registers of a tile as they are and
-compute others. Most fail at every level, window seed 300485 only at level 2.
+| Seeds | Failure before the fix |
+| --- | --- |
+| Mixed 71928, 72141, 202104 | libtpu drops a [loop-carried scratch store](../../docs/conventions.md#scratch-buffers-in-loops) at level 0 |
+| Mixed 202590 | overlapping copies **and** widening together exhaust VMEM next to 15 MiB of buffers |
+| DMA 230204 | a DMA wait splits two loads, losing the identical-input fold of max and changing subnormals / NaN payloads |
+| Window 300485 | after unrolling, per-register folding leaves a scalar select of vectors |
+| Window 302309 | libtpu reassociates a product exposed by unrolling |
+| Mixed 401014, 401095 | repeated i32 doublings obscure a tile offset that is zero modulo 2³² |
+| Window 610110, 610177 | alignment not inferred for a descending induction variable in `scf.while` |
+
+All 11 pairs matched byte for byte on one v5e-1 with libtpu 0.0.55. Other
+`arith.select` cases can still fail when an `if` changes some registers of a tile
+but not others. Only small, safe integer expressions are additionally hoisted.
+
+The VMEM limit is a property of the **pair**. Pass e.g.
+`gen --vmem-limit-bytes 33554432` to request 32 MiB for both levels.
+`--tuda-cc-arg` only affects the optimized build. The default limit remains
+16 MiB. DMA seeds 505448 and 505457 and window seed 610094 exhausted the
+default budget at level 0; the larger budget is not an optimizer speedup.
 
 ## Open cases
 

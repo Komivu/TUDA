@@ -643,6 +643,22 @@ llvm::DenseSet<Value> storedConstants(func::FuncOp func) {
 
 bool mayChangeFloats(scf::ForOp loop, Iterations iterations, Value decided,
                      bool hidden) {
+  // libtpu's late accumulation pass can regroup a chain of products with
+  // independent factors loaded in successive iterations. This changes the
+  // rounding even if none of the factors are known constants. Keep the
+  // back edge for a product reduction, but not for a recurrence such as
+  // x = x * (y + x), where the next factor depends on the previous product.
+  if (iterations != Iterations::Alone)
+    for (auto [arg, next] : llvm::zip(loop.getRegionIterArgs(), loop.getYieldedValues()))
+      if (auto mul = next.getDefiningOp<arith::MulFOp>(); mul && isa<VectorType>(arg.getType()))
+        for (unsigned i = 0; i < 2; ++i) {
+          if (mul->getOperand(i) != arg)
+            continue;
+          Value factor = mul->getOperand(1 - i);
+          Operation *def = factor.getDefiningOp();
+          if (def && loop->isProperAncestor(def) && !dependsOnCarriedTile(def, loop))
+            return true;
+        }
   Guard g;
   g.hidden = hidden;
   g.func = loop->getParentOfType<func::FuncOp>();

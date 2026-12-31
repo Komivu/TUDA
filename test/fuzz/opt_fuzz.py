@@ -23,6 +23,7 @@ checks the lowering itself against the host compiler.
 import argparse
 import collections
 import concurrent.futures as cf
+import hashlib
 import json
 import os
 import random
@@ -1023,17 +1024,21 @@ def same(a, b):
   return a.dtype == b.dtype and a.shape == b.shape and a.tobytes() == b.tobytes()
 
 
-def one(seed, out, cc, level, extra, sim, run_all, kind=None):
+def fingerprints(outputs):
+  return [hashlib.sha256(x.tobytes()).hexdigest() for x in outputs]
+
+
+def one(seed, out, cc, level, extra, sim, run_all, kind=None, common=()):
   import mosaic_sim
   d = os.path.join(out, f"o{seed}")
   os.makedirs(d, exist_ok=True)
   rec = dict(Gen(seed).kernel(kind), seed=seed)
   open(os.path.join(d, "kernel.cpp"), "w").write(rec.pop("src"))
   ins, outs = rec["ins"], rec["outs"]
-  base, err = compile_level(cc, d, 0, ins, outs, [])
+  base, err = compile_level(cc, d, 0, ins, outs, list(common))
   if err:
     return dict(rec, status="level0_error", error=err)
-  opt, err = compile_level(cc, d, level, ins, outs, rec.get("args", []) + extra)
+  opt, err = compile_level(cc, d, level, ins, outs, list(common) + rec.get("args", []) + extra)
   if err:
     return dict(rec, status="compile_error", error=err)
   if open(base).read() == open(opt).read() and not run_all:
@@ -1057,16 +1062,36 @@ def one(seed, out, cc, level, extra, sim, run_all, kind=None):
   if bad:
     n = sum(int((a != b).sum()) for a, b in zip(*res))
     return dict(rec, status="sim_mismatch", error=f"results {bad}, {n} elements differ")
+  # A shared miscompile can make both TPU builds agree on the wrong answer.
+  # Integer-only cases have no host/device floating point rounding differences.
+  if all(dt in INTS for dt, _ in ins + outs):
+    rec["sim_sha256"] = fingerprints(res[0])
   return dict(rec, status="changed", sim="equal")
+
+
+# Short hardware regression suite. The generator family is part of the
+# reproducer: e.g. a mixed seed need not produce the same kernel as --kind dma.
+REGRESSIONS = [
+    (71928, None), (72141, None), (202104, None),  # loop-carried scratch stores
+    (202590, None),                             # 15 MiB of VMEM buffers
+    (230204, "dma"),                            # NaN payloads and subnormals
+    (300485, "window"),                         # scalar select after folding
+    (302309, "window"),                         # product reassociation
+    (401014, None), (401095, None),             # wrapped i32 tile offsets
+    (610110, "window"), (610177, "window"),     # descending while loop alignment
+]
 
 
 def gen(a):
   os.makedirs(a.out, exist_ok=True)
   recs = []
+  cases = REGRESSIONS if a.regressions else [(s, a.kind) for s in range(a.seed, a.seed + a.count)]
+  common = [] if a.vmem_limit_bytes is None else [
+      "-Xpack", "--vmem-limit-bytes", "-Xpack", str(a.vmem_limit_bytes)]
   with cf.ProcessPoolExecutor(a.jobs) as ex:
-    fs = [ex.submit(one, s, a.out, a.tuda_cc, a.level, a.tuda_cc_arg, not a.no_sim, a.all, a.kind)
-          for s in range(a.seed, a.seed + a.count)]
-    for s, f in zip(range(a.seed, a.seed + a.count), fs):
+    fs = [ex.submit(one, s, a.out, a.tuda_cc, a.level, a.tuda_cc_arg, not a.no_sim,
+                    a.all or a.regressions, kind, common) for s, kind in cases]
+    for (s, _), f in zip(cases, fs):
       try:
         recs.append(f.result())
       except Exception as e:  # noqa: BLE001
@@ -1078,6 +1103,8 @@ def gen(a):
     if r["status"] not in ("changed", "unchanged"):
       print(f"o{r['seed']}: {r['status']}: {r.get('error', '').strip().splitlines()[0][:220] if r.get('error') else ''}")
   bad = ("compile_error", "sim_error", "sim_mismatch", "harness_error")
+  if a.regressions:
+    bad += ("level0_error",)
   sys.exit(any(r["status"] in bad for r in recs))
 
 
@@ -1125,6 +1152,8 @@ def tpu(a):
   recs = [r for r in json.load(open(os.path.join(a.dir, "gen.json")))
           if r["status"] in ("changed", "sim_mismatch", "sim_error") and (not a.seeds or r["seed"] in a.seeds)]
   shard, shards = (int(x) for x in a.shard.split("/"))
+  if not 0 <= shard < shards or not recs[shard::shards]:
+    sys.exit("No test pairs selected; check the shard, seeds and gen.json.")
   out = []
   for r in recs[shard::shards]:
     d = os.path.join(a.dir, f"o{r['seed']}")
@@ -1157,7 +1186,11 @@ def tpu(a):
           raise ValueError("different output count, shape or dtype")
         diff = [int((x.reshape(-1).view(np.uint8) != y.reshape(-1).view(np.uint8)).sum()) for x, y in zip(base, got)]
         rec.update(status="equal" if not any(diff) else "mismatch", bytes=diff)
-        if a.time and not any(diff):
+        if "sim_sha256" in r:
+          rec["matches_sim"] = [fingerprints(xs) == r["sim_sha256"] for xs in (base, got)]
+          if not all(rec["matches_sim"]):
+            rec["status"] = "mismatch"
+        if a.time and rec["status"] == "equal":
           rec["us"] = slower(pairs, bufs, base_exe, opt_exe)
           if rec["us"]:
             rec["status"] = "slower"
@@ -1171,7 +1204,8 @@ def tpu(a):
   if out and all(r["status"] == "level0_rejected" for r in out):
     sys.exit(f"All level 0 cases rejected: {out[0]['error']}")
   print(json.dumps(collections.Counter(r["status"] for r in out)))
-  sys.exit(any(r["status"] in ("mismatch", "rejected", "slower") for r in out))
+  sys.exit(any(r["status"] in ("mismatch", "rejected", "slower") or
+               (a.strict and r["status"] == "level0_rejected") for r in out))
 
 
 def main(argv):
@@ -1186,13 +1220,18 @@ def main(argv):
   g.add_argument("--kind", choices=["window", "dma", "grid", "large"],
                  help="only such kernels; grid: merged grid steps; large: real block sizes (use --no-sim)")
   g.add_argument("--no-sim", action="store_true")
+  g.add_argument("--regressions", action="store_true",
+                 help="use the fixed hardware regression suite instead of seed/count/kind; implies --all")
   g.add_argument("--all", action="store_true",
                  help="also simulate and keep cases the optimizer did not change")
   g.add_argument("--tuda-cc", default=os.path.join(ROOT, "build/compiler/tuda-cc/tuda-cc"))
   g.add_argument("--tuda-cc-arg", action="append", default=[])
+  g.add_argument("--vmem-limit-bytes", type=int,
+                 help="apply the same custom-call VMEM limit to both builds (unlike --tuda-cc-arg)")
   t = sub.add_parser("tpu")
   t.add_argument("dir")
   t.add_argument("--level", type=int, default=2)
+  t.add_argument("--strict", action="store_true", help="also fail on individual level 0 rejections")
   t.add_argument("--seeds", type=int, nargs="*")
   t.add_argument("--shard", default="0/1", help="run every N-th kernel, from the K-th: K/N")
   mode = t.add_mutually_exclusive_group()

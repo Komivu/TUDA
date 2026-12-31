@@ -70,3 +70,37 @@ func.func @reshaped(%c: i1, %x: vector<16x128xf32>) -> vector<16x128xf32> {
   }
   return %r : vector<16x128xf32>
 }
+
+// The first register of x and y can be identical after a previous store is
+// forwarded. Do the inexpensive integer work before the vector select.
+// CHECK-LABEL: func.func @bitwise(
+// CHECK-NOT:     scf.if
+// CHECK:         arith.xori
+// CHECK:         arith.minsi
+// CHECK:         vector.broadcast
+// CHECK:         arith.select
+func.func @bitwise(%c: i1, %x: vector<8x384xi32>, %y: vector<8x384xi32>) -> vector<8x384xi32> {
+  %r = scf.if %c -> (vector<8x384xi32>) {
+    %a = arith.xori %x, %y : vector<8x384xi32>
+    %b = arith.maxsi %x, %y : vector<8x384xi32>
+    %d = arith.minsi %a, %b : vector<8x384xi32>
+    scf.yield %d : vector<8x384xi32>
+  } else {
+    scf.yield %x : vector<8x384xi32>
+  }
+  return %r : vector<8x384xi32>
+}
+
+// Large branches are not made unconditional.
+// CHECK-LABEL: func.func @large_bitwise(
+// CHECK:         scf.if
+// CHECK:           arith.xori
+func.func @large_bitwise(%c: i1, %x: vector<256x128xi32>, %y: vector<256x128xi32>) -> vector<256x128xi32> {
+  %r = scf.if %c -> (vector<256x128xi32>) {
+    %a = arith.xori %x, %y : vector<256x128xi32>
+    scf.yield %a : vector<256x128xi32>
+  } else {
+    scf.yield %x : vector<256x128xi32>
+  }
+  return %r : vector<256x128xi32>
+}

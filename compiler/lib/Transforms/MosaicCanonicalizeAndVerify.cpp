@@ -113,6 +113,43 @@ struct CmpExtBoolWithZero : OpRewritePattern<arith::CmpIOp> {
   }
 };
 
+// Fold chains of wrapped scalar doublings into a single scale factor.
+// In particular, 32 doublings contribute zero to an i32 address. libtpu
+// cannot prove the alignment of a tile offset hidden behind such a sum.
+// Do not assume alignment or propagate through no-wrap (poison) arithmetic.
+struct FoldI32Doubling : OpRewritePattern<arith::AddIOp> {
+  using OpRewritePattern::OpRewritePattern;
+  LogicalResult matchAndRewrite(arith::AddIOp op,
+                                PatternRewriter &rw) const override {
+    constexpr auto wrap = arith::IntegerOverflowFlags::none;
+    if (!op.getType().isInteger(32) || op.getLhs() != op.getRhs() ||
+        op.getOverflowFlags() != wrap)
+      return failure();
+    Value x = op.getLhs();
+    APInt scale(32, 2);
+    while (!scale.isZero()) {
+      auto add = x.getDefiningOp<arith::AddIOp>();
+      if (!add || add.getLhs() != add.getRhs() || add.getOverflowFlags() != wrap)
+        break;
+      x = add.getLhs();
+      scale <<= 1;
+    }
+    APInt c;
+    if (auto mul = x.getDefiningOp<arith::MulIOp>();
+        mul && mul.getOverflowFlags() == wrap &&
+        matchPattern(mul.getRhs(), m_ConstantInt(&c))) {
+      x = mul.getLhs();
+      scale *= c;
+    }
+    if (x == op.getLhs())
+      return failure();
+    Value k = arith::ConstantOp::create(
+        rw, op.getLoc(), rw.getIntegerAttr(op.getType(), scale));
+    rw.replaceOpWithNewOp<arith::MulIOp>(op, x, k);
+    return success();
+  }
+};
+
 // A double literal used as a float (full<float>(0.1), float(0.1)) is an
 // arith.truncf of an f64 constant. arith folds that only when no bit is lost,
 // and the TPU has no f64, so round it here the way C++ does.
@@ -168,7 +205,8 @@ public:
         llvm::SetVector<Operation *> ops;
         if (!isa<VectorType>(r.getType()) ||
             !collect(op, op.thenYield().getOperand(k), ops) ||
-            !collect(op, op.elseYield().getOperand(k), ops))
+            !collect(op, op.elseYield().getOperand(k), ops) ||
+            !withinBudget(ops))
           continue;
         for (Operation *o : ops)
           o->moveBefore(op);
@@ -189,11 +227,33 @@ private:
       return false;
     if (ops.contains(def))
       return true;
-    if ((!isFromConstants(v) && !passesRegisters(def)) ||
+    if ((!isFromConstants(v) && !passesRegisters(def) && !cheapIntegerOp(def)) ||
         !llvm::all_of(def->getOperands(),
                       [&](Value o) { return collect(op, o, ops); }))
       return false;
     ops.insert(def);
+    return true;
+  }
+
+  // Unrolling can expose equal loads (including through different views).
+  // libtpu folds x^x and min/max(x,x) a register at a time, then leaves a
+  // scalar select on those registers. Speculate only a small amount of pure,
+  // non-trapping work; never pull a load, shift or division out of its guard.
+  static bool cheapIntegerOp(Operation *op) {
+    auto t = dyn_cast<VectorType>(op->getResult(0).getType());
+    return t && !t.isScalable() && t.getElementType().isInteger(32) &&
+           isa<arith::AndIOp, arith::OrIOp, arith::XOrIOp, arith::MinSIOp,
+               arith::MaxSIOp, arith::MinUIOp, arith::MaxUIOp>(op);
+  }
+
+  bool withinBudget(const llvm::SetVector<Operation *> &ops) {
+    int64_t budget = 16 * 8 * 128;
+    for (Operation *op : ops)
+      if (cheapIntegerOp(op) && !isFromConstants(op->getResult(0))) {
+        budget -= cast<VectorType>(op->getResult(0).getType()).getNumElements();
+        if (budget < 0)
+          return false;
+      }
     return true;
   }
 
@@ -688,6 +748,53 @@ static void widenIfI1(ModuleOp module) {
   }
 }
 
+// Descending C++ loops lower to scf.while. Unlike scf.for, libtpu does
+// not infer alignment from their induction variables. For the recurrence
+//   before(init) -> condition(..., iv) -> after(iv) -> yield(iv +/- step)
+// any power of two dividing both init and step divides every value of iv,
+// including across i32 wraparound. Leave conditional updates and permuted
+// loop arguments alone. Only annotate variables used to form addresses.
+static void markWhileAlignment(ModuleOp module) {
+#ifdef TUDA_HAVE_MOSAIC
+  auto address = [](Operation *op) {
+    return isa<arith::IndexCastOp, arith::IndexCastUIOp, tpu::MemRefSliceOp>(op);
+  };
+  module.walk([&](scf::WhileOp w) {
+    for (auto [i, a] : llvm::enumerate(w.getAfterArguments())) {
+      if (!a.getType().isInteger(32) || i >= w.getInits().size() ||
+          w.getConditionOp().getArgs()[i] != w.getBeforeArguments()[i])
+        continue;
+      Value next = w.getYieldOp().getOperand(i);
+      Operation *update = next.getDefiningOp();
+      if (!isa_and_nonnull<arith::AddIOp, arith::SubIOp>(update) ||
+          update->getOperand(0) != a)
+        continue;
+      APInt init, step;
+      if (!matchPattern(w.getInits()[i], m_ConstantInt(&init)) ||
+          !matchPattern(update->getOperand(1), m_ConstantInt(&step)))
+        continue;
+      unsigned bits = std::min<unsigned>(7, (init | step).countr_zero());
+      if (!bits)
+        continue;
+      SmallVector<OpOperand *> uses;
+      for (OpOperand &u : a.getUses()) {
+        Operation *op = u.getOwner();
+        if (address(op) || (isa<arith::AddIOp, arith::SubIOp>(op) &&
+                            llvm::any_of(op->getUsers(), address)))
+          uses.push_back(&u);
+      }
+      if (uses.empty())
+        continue;
+      OpBuilder b = OpBuilder::atBlockBegin(a.getOwner());
+      auto hint = tpu::AssumeMultipleOp::create(b, w.getLoc(), a.getType(),
+                                                 a, b.getI32IntegerAttr(1 << bits));
+      for (OpOperand *u : uses)
+        u->set(hint.getResult());
+    }
+  });
+#endif
+}
+
 struct MosaicCanonicalizeAndVerifyPass
     : PassWrapper<MosaicCanonicalizeAndVerifyPass, OperationPass<ModuleOp>> {
   MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(MosaicCanonicalizeAndVerifyPass)
@@ -726,7 +833,7 @@ struct MosaicCanonicalizeAndVerifyPass
       if (failed(runPipeline(pm, module)))
         return failure();
       RewritePatternSet ps(module.getContext());
-      ps.add<ExtSIAndOneToExtUI, CmpExtBoolWithZero, RoundF64Constant,
+      ps.add<ExtSIAndOneToExtUI, CmpExtBoolWithZero, FoldI32Doubling, RoundF64Constant,
              BroadcastSelectCondition, FoldLaneReplicatedExtractBroadcast>(
           module.getContext());
       return applyPatternsGreedily(module, std::move(ps));
@@ -744,6 +851,7 @@ struct MosaicCanonicalizeAndVerifyPass
       fixLoopStarts(f);
       keepLoopStores(f);
     }
+    markWhileAlignment(module);
     if (i1AsI32) {
       widenWhileI1(module);
       widenIfI1(module);

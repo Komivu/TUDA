@@ -1733,11 +1733,27 @@ struct MosaicAsyncDmaPass
     }
     if (!found)
       return false;
+    // Splitting a copy can join the vector work on its two sides. A later
+    // widening pass may then remove the last loop boundary between two
+    // whole-tile computations. Leave the original scheduling boundaries
+    // in place when even the buffers alone eat into the spill reserve.
+    // (The separate ring-buffer budget above only covers pipelined loops.)
+    auto first = llvm::find_if(seq, [](const Node &x) { return x.copy; });
+    if (vmemAround(first->copy->op) > vmemLimit - kVmemReserveBytes)
+      return false;
     Frame f{&block, nullptr};
 
     // A start or a wait ends the run of ops that libtpu makes one loop over
     // registers of, and spills what is live there as whole tiles.
     LiveTiles live(block);
+    // A DMA between two loads can also defeat store forwarding or CSE:
+    // max(x, x) keeps subnormals and NaN payloads, but max of two separate
+    // loads of the same x does not. Still overlap independent copies, but
+    // do not introduce a barrier through live tiles in such a block.
+    int64_t maxCut = llvm::any_of(block, [](Operation &op) {
+      return isa<arith::MaximumFOp, arith::MinimumFOp, arith::MaxNumFOp,
+                 arith::MinNumFOp>(op);
+    }) ? 0 : kMaxCutBytes;
 
     // Starts go up, in order, with the address computations they need.
     for (size_t i = 0; i < seq.size(); ++i) {
@@ -1767,7 +1783,7 @@ struct MosaicAsyncDmaPass
           break;
         }
         if (!x.copy && live.touches(x.op))
-          cuts = live.before(x.op) > kMaxCutBytes;
+          cuts = live.before(x.op) > maxCut;
         if (!cuts)
           to = j - 1;
       }
@@ -1788,7 +1804,7 @@ struct MosaicAsyncDmaPass
         if ((x.copy && !x.start) || !independent(seq[i].copy, x, f))
           break;
         if (!x.copy && live.touches(x.op))
-          cuts = live.after(x.op) > kMaxCutBytes;
+          cuts = live.after(x.op) > maxCut;
         if (!cuts)
           to = j + 1;
       }

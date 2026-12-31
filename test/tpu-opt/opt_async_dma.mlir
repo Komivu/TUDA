@@ -3,6 +3,9 @@
 // REQUIRES: mosaic
 // RUN: %tpu_opt %s --tuda-mosaic-async-dma %tpu_opt_flags | FileCheck %s
 
+!tile = memref<32x128xf32, #tpu.memory_space<vmem>>
+!src = memref<32x128xf32, #tpu.memory_space<any>>
+!dma = memref<!tpu.dma_semaphore, #tpu.memory_space<semaphore_mem>>
 #any = #tpu.memory_space<any>
 #vmem = #tpu.memory_space<vmem>
 #sem = #tpu.memory_space<semaphore_mem>
@@ -399,6 +402,46 @@ module @m {
       }
       tpu.yield
     }) : () -> ()
+    return
+  }
+
+  // No new barrier between a small load and its forwarded copy (DMA seed
+  // 230204). A wait here prevents libtpu folding max(x,x) to x.
+  // CHECK-LABEL: func.func @forwarded(
+  // CHECK:         tpu.wait_dma
+  // CHECK:         vector.load
+  // CHECK-NOT:     tpu.wait_dma
+  // CHECK:         arith.maximumf
+  func.func @forwarded(%x: !src, %a: !tile, %b: !tile) attributes {scalar_prefetch = 0 : i64, scratch_operands = 2 : i64} {
+    %z = arith.constant 0 : index
+    %s = tpu.sem_alloc : !dma
+    tpu.enqueue_dma source(%x : !src) target(%b : !tile) target_semaphore(%s : !dma)
+    tpu.wait_dma source(%x : !src) target(%b : !tile) target_semaphore(%s : !dma) <wait_target = true>
+    %v = vector.load %a[%z, %z] : !tile, vector<32x128xf32>
+    vector.store %v, %b[%z, %z] : !tile, vector<32x128xf32>
+    %w = vector.load %b[%z, %z] : !tile, vector<32x128xf32>
+    %m = arith.maximumf %v, %w : vector<32x128xf32>
+    vector.store %m, %a[%z, %z] : !tile, vector<32x128xf32>
+    return
+  }
+
+  // 15 MiB of scratch: do not erase the scheduling boundary between two
+  // chains of vector operations. The following pass can widen the latter.
+  // CHECK-LABEL: func.func @tight(
+  // CHECK:         vector.store
+  // CHECK:         tpu.enqueue_dma
+  // CHECK-NEXT:    tpu.wait_dma
+  // CHECK:         vector.load
+  func.func @tight(%x: !src, %a: !tile, %b: !tile, %big: memref<3840x1024xf32, #vmem>) attributes {scalar_prefetch = 0 : i64, scratch_operands = 3 : i64} {
+    %z = arith.constant 0 : index
+    %v = vector.load %a[%z, %z] : !tile, vector<32x128xf32>
+    %d = arith.addf %v, %v : vector<32x128xf32>
+    vector.store %d, %a[%z, %z] : !tile, vector<32x128xf32>
+    %s = tpu.sem_alloc : !dma
+    tpu.enqueue_dma source(%x : !src) target(%b : !tile) target_semaphore(%s : !dma)
+    tpu.wait_dma source(%x : !src) target(%b : !tile) target_semaphore(%s : !dma) <wait_target = true>
+    %w = vector.load %a[%z, %z] : !tile, vector<32x128xf32>
+    vector.store %w, %big[%z, %z] : memref<3840x1024xf32, #vmem>, vector<32x128xf32>
     return
   }
 }

@@ -193,17 +193,21 @@ func.func @even(%pid: i32, %x: !b, %s: !b) attributes {iteration_bounds = array<
 
 // -----
 
-// 2^40 paths lead to the loop index.
+// 2^40 paths lead to the loop index. The doubled term wraps to zero,
+// leaving just r. The store at r + 8 still feeds the next iteration.
 // CHECK-LABEL: func.func @doubled(
+// CHECK:         scf.for %[[ROW:.*]] =
+// CHECK-NEXT:      %[[I:.*]] = arith.index_cast %[[ROW]]
+// CHECK:           vector.load %arg2[%[[I]], %c0]
 // CHECK:         arith.andi
 // CHECK:         vector.store %{{.*}}, %arg2[
 !b = memref<40x128xf32, #tpu.memory_space<vmem>>
 func.func @doubled(%pid: i32, %x: !b, %s: !b) attributes {iteration_bounds = array<i64: 2>, scratch_operands = 1 : i64} {
   %z = arith.constant 0 : index
   %c0 = arith.constant 0 : i32
-  %c1 = arith.constant 1 : i32
+  %c32 = arith.constant 32 : i32
   %c8 = arith.constant 8 : i32
-  scf.for %r = %c0 to %c8 step %c1 : i32 {
+  scf.for %r = %c0 to %c32 step %c8 : i32 {
     %d1 = arith.addi %r, %r : i32
     %d2 = arith.addi %d1, %d1 : i32
     %d3 = arith.addi %d2, %d2 : i32
@@ -244,10 +248,11 @@ func.func @doubled(%pid: i32, %x: !b, %s: !b) attributes {iteration_bounds = arr
     %d38 = arith.addi %d37, %d37 : i32
     %d39 = arith.addi %d38, %d38 : i32
     %d40 = arith.addi %d39, %d39 : i32
-    %i = arith.index_cast %d40 : i32 to index
+    %row = arith.addi %d40, %r : i32
+    %i = arith.index_cast %row : i32 to index
     %a = vector.load %s[%i, %z] : !b, vector<8x128xf32>
     vector.store %a, %x[%i, %z] : !b, vector<8x128xf32>
-    %n = arith.addi %d40, %c8 : i32
+    %n = arith.addi %row, %c8 : i32
     %j = arith.index_cast %n : i32 to index
     vector.store %a, %s[%j, %z] : !b, vector<8x128xf32>
   }

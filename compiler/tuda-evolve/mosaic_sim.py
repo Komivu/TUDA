@@ -676,6 +676,11 @@ class Sim:
 
     if n == "arith.constant":
       return put(self.const(op))
+    if n == "tpu.assume_multiple":
+      multiple = int(re.search(r"multiple = (\d+)", op.line).group(1))
+      if not multiple or int(vals[0]) % multiple:
+        raise SimError(f"invalid alignment: {vals[0]} is not a multiple of {multiple}")
+      return put(vals[0])
     if out is not None and out.kind == "scalar" and not any(isvec(v) for v in vals):
       r = self.scalar(op, n, vals, out.dtype)
       if r is not None:

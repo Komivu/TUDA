@@ -187,6 +187,11 @@ class Interp:
       vals = args
     elif nm == "arith.constant":
       vals = [const(op)]
+    elif nm == "tpu.assume_multiple":
+      multiple = int(re.search(r"multiple = (\d+)", op.line).group(1))
+      if not multiple or int(o[0]) % multiple:
+        raise ValueError(f"invalid alignment: {o[0]} is not a multiple of {multiple}")
+      vals = o
     elif nm in ("arith.xori", "arith.andi", "arith.ori"):
       a, b = o
       if isinstance(a, (bool, np.bool_)) or isinstance(a, np.ndarray) and a.dtype == bool:
