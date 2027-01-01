@@ -4,43 +4,43 @@
 <defs><marker id="dim" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#5c6166"/></marker><marker id="blue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#257de0"/></marker></defs>
 <rect width="1120" height="372" fill="#ffffff"/>
 <rect x="20" y="20" width="1080" height="150" rx="12" fill="none" stroke="#d5d9de" stroke-dasharray="5 4"/>
-<text x="40" y="50" font-size="17" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Examples</text>
-<text x="128" y="50" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">in the repository, not in the SDK</text>
+<text x="40" y="50" font-size="18" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Examples</text>
+<text x="130" y="50" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">in the repository, not in the SDK</text>
 <rect x="40" y="70" width="300" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
-<text x="56" y="104.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">examples/</text>
-<text x="56" y="123.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">small kernels, one feature each</text>
+<text x="54" y="103.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">examples/</text>
+<text x="54" y="125.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">small kernels, one feature each</text>
 <rect x="360" y="70" width="226" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
-<text x="376" y="104.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">engine/zimage</text>
-<text x="376" y="123.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">Z-Image-Turbo</text>
+<text x="374" y="103.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">engine/zimage</text>
+<text x="374" y="125.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">Z-Image-Turbo</text>
 <rect x="606" y="70" width="226" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
-<text x="622" y="104.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">engine/model</text>
-<text x="622" y="123.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">Wan2.2 TI2V-5B</text>
+<text x="620" y="103.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">engine/model</text>
+<text x="620" y="125.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">Wan2.2 TI2V-5B</text>
 <rect x="852" y="70" width="228" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
-<text x="868" y="104.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">engine/h3</text>
-<text x="868" y="123.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">MiniMax H3</text>
+<text x="866" y="103.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">engine/h3</text>
+<text x="866" y="125.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">MiniMax H3</text>
 <path d="M560 170 L560 200" fill="none" stroke="#5c6166" stroke-width="1.6"  marker-end="url(#dim)"/>
-<text x="574" y="191" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">use</text>
+<text x="574" y="191" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">use</text>
 <rect x="20" y="204" width="1080" height="150" rx="12" fill="#e8f1fd"/>
-<text x="40" y="234" font-size="17" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">TUDA SDK</text>
-<text x="134" y="234" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">what a release contains</text>
+<text x="40" y="234" font-size="18" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">TUDA SDK</text>
+<text x="138" y="234" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">what a release contains</text>
 <rect x="40" y="254" width="200" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
 <rect x="40" y="254" width="4" height="76" rx="2" fill="#257de0"/>
-<text x="56" y="288.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">compiler/</text>
-<text x="56" y="307.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">tuda-cc, tpu-opt, ClangIR</text>
+<text x="54" y="287.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">compiler/</text>
+<text x="54" y="309.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">tuda-cc, tpu-opt, ClangIR</text>
 <rect x="250" y="254" width="200" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
 <rect x="250" y="254" width="4" height="76" rx="2" fill="#257de0"/>
-<text x="266" y="288.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">include/tuda/</text>
-<text x="266" y="307.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">kernel language and ops</text>
+<text x="264" y="287.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">include/tuda/</text>
+<text x="264" y="309.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">kernel language and ops</text>
 <rect x="460" y="254" width="200" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
 <rect x="460" y="254" width="4" height="76" rx="2" fill="#257de0"/>
-<text x="476" y="288.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">runtime/</text>
-<text x="476" y="307.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">load, run, graphs, plans</text>
+<text x="474" y="287.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">runtime/</text>
+<text x="474" y="309.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">load, run, graphs, plans</text>
 <rect x="670" y="254" width="200" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
 <rect x="670" y="254" width="4" height="76" rx="2" fill="#257de0"/>
-<text x="686" y="288.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">compiler/tuda-tune</text>
-<text x="686" y="307.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">search for tile sizes</text>
+<text x="684" y="287.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">tuda-tune</text>
+<text x="684" y="309.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">search for tile sizes</text>
 <rect x="880" y="254" width="200" height="76" rx="8" fill="#ffffff" stroke="#d5d9de"/>
 <rect x="880" y="254" width="4" height="76" rx="2" fill="#257de0"/>
-<text x="896" y="288.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">interop/torchtpu</text>
-<text x="896" y="307.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">PyTorch operators</text>
+<text x="894" y="287.0" font-size="17" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">interop/torchtpu</text>
+<text x="894" y="309.0" font-size="15" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">PyTorch operators</text>
 </svg>
