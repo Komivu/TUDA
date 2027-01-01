@@ -1,0 +1,43 @@
+name: Release
+
+# Push a tag v<version> that matches TUDA_VERSION_STRING in CMakeLists.txt:
+# builds and tests the SDK, then publishes it with the notes in CHANGELOG.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: The tag, the sources and the changelog must agree
+        run: scripts/release_notes.sh "$GITHUB_REF_NAME"
+
+  sdk:
+    needs: version
+    uses: ./.github/workflows/sdk.yml
+
+  publish:
+    needs: sdk
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: tuda-sdk
+          path: dist
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          scripts/release_notes.sh "$GITHUB_REF_NAME" > notes.md
+          flags=()
+          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "TUDA ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md "${flags[@]}" dist/*.tar.xz dist/SHA256SUMS

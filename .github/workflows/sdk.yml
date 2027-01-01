@@ -1,0 +1,148 @@
+name: SDK
+
+# The full compiler build: LLVM with ClangIR, every test that needs no TPU, and
+# the Linux SDK archive. ci.yml calls it on request, release.yml for each tag.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CC: clang
+  CXX: clang++
+
+jobs:
+  # About 3.5 hours without a cache hit. Caches are kept per branch, and those
+  # of main are visible everywhere, so run CI on main once before tagging.
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v7
+      - id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: deps
+          key: llvm-${{ runner.os }}-${{ hashFiles('scripts/fetch_deps.sh', 'scripts/build_llvm.sh') }}
+          lookup-only: true
+      - name: Build LLVM with ClangIR
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld ninja-build zlib1g-dev
+          python3 -m venv "$RUNNER_TEMP/cmake"
+          "$RUNNER_TEMP/cmake/bin/pip" install 'cmake>=3.31'
+          export PATH="$RUNNER_TEMP/cmake/bin:$PATH"
+          df -h .
+          scripts/fetch_deps.sh deps
+          scripts/build_llvm.sh deps/llvm-project deps/llvm-build
+      - name: Keep what TUDA builds against
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          find deps/llvm-build -name '*.o' -delete
+          cd deps/llvm-project
+          rm -rf .git
+          find . -mindepth 1 -maxdepth 1 ! -name llvm ! -name mlir ! -name clang \
+            ! -name cmake ! -name third-party -exec rm -rf {} +
+          rm -rf llvm/test mlir/test clang/test llvm/unittests mlir/unittests clang/unittests
+          cd ../..
+          du -sh deps/*
+      - uses: actions/cache/save@v6
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: deps
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+  build:
+    needs: toolchain
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      JAX_PLATFORMS: cpu
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - uses: actions/cache/restore@v6
+        with:
+          path: deps
+          key: llvm-${{ runner.os }}-${{ hashFiles('scripts/fetch_deps.sh', 'scripts/build_llvm.sh') }}
+          fail-on-cache-miss: true
+      - name: Install tools and the Pallas reference
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y clang lld ninja-build zlib1g-dev
+          python -m pip install 'cmake>=3.31' lit -r test/difftest/requirements.txt
+      - name: Build
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DTUDA_ENABLE_MLIR=ON \
+            -DMLIR_DIR="$PWD/deps/llvm-build/lib/cmake/mlir" \
+            -DClang_DIR="$PWD/deps/llvm-build/lib/cmake/clang" \
+            -DTUDA_XLA_SOURCE_DIR="$PWD/deps/xla" \
+            -DTUDA_CLANGIR_CXX="$PWD/deps/llvm-build/bin/clang++" \
+            -DTUDA_DIFFTEST_PYTHON="$(command -v python)" \
+            -DPython3_EXECUTABLE="$(command -v python)" \
+            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            -DTUDA_INSTALL_CLANG_TOOLCHAIN=ON -DTUDA_INSTALL_ENGINE=OFF
+          cmake --build build --parallel 4
+      - name: Test
+        run: |
+          ctest --test-dir build -N > tests.txt
+          grep -F 'tpu-opt.lit' tests.txt
+          grep -F 'difftest.pallas.vector_add' tests.txt
+          ctest --test-dir build --output-on-failure --no-tests=error -j 4
+      - name: Check compiled operators with the TorchTPU wheel (no TPU)
+        run: |
+          python interop/torchtpu/validate.py build build/torch-kernels --bench
+          # Keep libtpu out of the Pallas reference environment. Test direct
+          # registration first, with no JAX installation in this venv.
+          python -m venv build/torch-env
+          source build/torch-env/bin/activate
+          python -m pip install 'torch==2.15.0+cpu' --extra-index-url https://download.pytorch.org/whl/cpu
+          python -m pip install 'torch_tpu==0.3.0' 'libtpu==0.0.55' numpy
+          python interop/torchtpu/validate.py check build/torch-kernels --backend stablehlo
+          python -m pip install 'jax==0.12.2' 'jaxlib==0.12.2'
+          python interop/torchtpu/validate.py check build/torch-kernels --backend jax
+      - name: Pack the SDK
+        run: |
+          scripts/package_sdk.sh build deps dist
+          mkdir check
+          cp scripts/check_sdk.sh "$(find build -name 'libtuda_mock_pjrt_plugin.so' | head -1)" check/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tuda-sdk
+          path: dist
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdk-check
+          path: check
+          if-no-files-found: error
+
+  # A machine that has never seen the sources or the toolchain.
+  install:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: ubuntu:24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: tuda-sdk
+          path: dist
+      - uses: actions/download-artifact@v8
+        with:
+          name: sdk-check
+          path: check
+      - name: Install the documented packages only
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends libstdc++-14-dev binutils xz-utils
+      - name: Unpack and compile
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          tar -xJf dist/tuda-sdk-*.tar.xz
+          bash check/check_sdk.sh tuda-sdk-*/ check/libtuda_mock_pjrt_plugin.so

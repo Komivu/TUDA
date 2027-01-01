@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.20)
-project(TUDA LANGUAGES C CXX)
+project(TUDA VERSION 0.2.0 LANGUAGES C CXX)
+# Release tags are v${TUDA_VERSION_STRING}; .github/workflows/release.yml checks it.
+set(TUDA_VERSION_STRING "${PROJECT_VERSION}-alpha.1")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +38,8 @@ endif()
 include(CMakePackageConfigHelpers)
 option(TUDA_INSTALL_CLANG_TOOLCHAIN
        "Bundle ClangIR clang++ and its builtin headers on install" OFF)
+option(TUDA_INSTALL_ENGINE
+       "Install tuda-engine, the example model runner (engine/)" ON)
 
 install(FILES LICENSE THIRD_PARTY_NOTICES.md DESTINATION share/licenses/TUDA)
 install(DIRECTORY include/tuda DESTINATION include)
@@ -62,14 +66,17 @@ configure_package_config_file(
   PATH_VARS INCLUDE_INSTALL_DIR BIN_INSTALL_DIR TUNE_INSTALL_DIR)
 write_basic_package_version_file(
   ${CMAKE_CURRENT_BINARY_DIR}/TUDAConfigVersion.cmake
-  VERSION 0.2.0
+  VERSION ${PROJECT_VERSION}
   COMPATIBILITY SameMajorVersion)
 install(FILES
   ${CMAKE_CURRENT_BINARY_DIR}/TUDAConfig.cmake
   ${CMAKE_CURRENT_BINARY_DIR}/TUDAConfigVersion.cmake
   DESTINATION lib/cmake/TUDA)
 
-install(TARGETS tuda-cc tuda-pack tuda-engine RUNTIME DESTINATION bin)
+install(TARGETS tuda-cc tuda-pack RUNTIME DESTINATION bin)
+if(TUDA_INSTALL_ENGINE)
+  install(TARGETS tuda-engine RUNTIME DESTINATION bin)
+endif()
 if(TARGET tpu-opt)
   install(TARGETS tpu-opt RUNTIME DESTINATION bin)
 endif()
@@ -103,6 +110,7 @@ add_test(NAME sdk.install.cmake_consumer
     -DBINARY_DIR=${CMAKE_BINARY_DIR}
     -DWORK_DIR=${CMAKE_BINARY_DIR}/sdk_install_test
     -DMOCK_PLUGIN=$<TARGET_FILE:tuda_mock_pjrt_plugin>
+    -DENGINE=${TUDA_INSTALL_ENGINE}
     -DGENERATOR=${CMAKE_GENERATOR}
     -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/test_sdk_install.cmake)

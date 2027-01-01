@@ -21,8 +21,8 @@ jobs:
       CXX: clang++
       JAX_PLATFORMS: cpu
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - name: Install host dependencies
@@ -44,63 +44,7 @@ jobs:
           python engine/model/reference_model.py --self-test
           python engine/zimage/check_engine.py
 
-  # Manual full compiler gate. A repository variable can point to the pinned
-  # archive; fetch_prebuilt_llvm.sh checks its digest before extraction. The URL
-  # appears in the public log, so it must not be a presigned one.
-  compiler:
+  # Actions -> CI -> Run workflow: the full compiler, its tests and the SDK.
+  sdk:
     if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-24.04
-    env:
-      CC: clang
-      CXX: clang++
-      JAX_PLATFORMS: cpu
-      ARCHIVE_URL: ${{ vars.TUDA_LLVM_ARCHIVE_URL }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.13'
-      - name: Prepare pinned toolchain and Pallas references
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y clang lld ninja-build zlib1g-dev libzstd-dev liblzma-dev libxml2-dev
-          python -m pip install 'cmake>=3.31' lit -r test/difftest/requirements.txt
-          if [ -n "$ARCHIVE_URL" ]; then
-            SKIP_LLVM=1 scripts/fetch_deps.sh deps
-            sudo mkdir -p /home/user
-            sudo ln -s "$PWD/deps" /home/user/deps
-            scripts/fetch_prebuilt_llvm.sh "$ARCHIVE_URL" deps
-          else
-            scripts/fetch_deps.sh deps
-            scripts/build_llvm.sh deps/llvm-project deps/llvm-build
-          fi
-      - name: Build compiler and require the optional suites
-        run: |
-          cmake -S . -B build -G Ninja -DTUDA_ENABLE_MLIR=ON \
-            -DMLIR_DIR="$PWD/deps/llvm-build/lib/cmake/mlir" \
-            -DClang_DIR="$PWD/deps/llvm-build/lib/cmake/clang" \
-            -DTUDA_XLA_SOURCE_DIR="$PWD/deps/xla" \
-            -DTUDA_CLANGIR_CXX="$PWD/deps/llvm-build/bin/clang++" \
-            -DTUDA_DIFFTEST_PYTHON="$(command -v python)" \
-            -DPython3_EXECUTABLE="$(command -v python)" \
-            -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
-          cmake --build build --parallel 2
-          ctest --test-dir build -N > tests.txt
-          grep -F 'tpu-opt.lit' tests.txt
-          grep -F 'difftest.pallas.vector_add' tests.txt
-          ctest --test-dir build --output-on-failure -j 2
-      - name: Check AOT operators with the TorchTPU wheel (no TPU)
-        env:
-          JAX_PLATFORMS: cpu
-        run: |
-          python interop/torchtpu/validate.py build build/torch-kernels --bench
-          # Keep libtpu out of the Pallas reference environment. Test direct
-          # registration first, with no JAX installation in this venv.
-          python -m venv build/torch-env
-          source build/torch-env/bin/activate
-          python -m pip install 'torch==2.15.0+cpu' --extra-index-url https://download.pytorch.org/whl/cpu
-          python -m pip install 'torch_tpu==0.3.0' 'libtpu==0.0.55' numpy
-          python interop/torchtpu/validate.py check build/torch-kernels --backend stablehlo
-          python -m pip install 'jax==0.12.2' 'jaxlib==0.12.2'
-          python interop/torchtpu/test_tuda_torch.py build/runtime/tuda-pack
-          python interop/torchtpu/validate.py check build/torch-kernels --backend jax
+    uses: ./.github/workflows/sdk.yml

@@ -21,7 +21,7 @@ fi
 if [ ! -d "$DEST/xla/.git" ]; then
   git init -q "$DEST/xla"
   git -C "$DEST/xla" remote add origin https://github.com/openxla/xla.git
-  git -C "$DEST/xla" sparse-checkout set --no-cone '/xla/mosaic/' '/xla/pjrt/c/'
+  git -C "$DEST/xla" sparse-checkout set --no-cone '/LICENSE' '/xla/mosaic/' '/xla/pjrt/c/'
 fi
 git -C "$DEST/xla" fetch -q --depth 1 --filter=blob:none origin "$XLA_COMMIT"
 git -C "$DEST/xla" checkout -q FETCH_HEAD

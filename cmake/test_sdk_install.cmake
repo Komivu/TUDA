@@ -1,6 +1,6 @@
 # Verifies `cmake --install` produces a relocatable TUDA SDK consumable via
 # `find_package(TUDA REQUIRED CONFIG)`.
-# Required -D variables: BINARY_DIR, WORK_DIR, MOCK_PLUGIN, GENERATOR
+# Required -D variables: BINARY_DIR, WORK_DIR, MOCK_PLUGIN, GENERATOR, ENGINE
 if(NOT GENERATOR)
   set(GENERATOR "Ninja")
 endif()
@@ -22,7 +22,6 @@ foreach(p
   "${SDK_DIR}/share/licenses/TUDA/LICENSE"
   "${SDK_DIR}/bin/tuda-cc"
   "${SDK_DIR}/bin/tuda-pack"
-  "${SDK_DIR}/bin/tuda-engine"
   "${SDK_DIR}/bin/tuda-tune"
   "${SDK_DIR}/lib/libtuda_runtime.a"
   "${SDK_DIR}/include/tuda/tuda.h"
@@ -35,6 +34,12 @@ foreach(p
     message(FATAL_ERROR "missing installed SDK artifact: ${p}")
   endif()
 endforeach()
+
+if(ENGINE AND NOT EXISTS "${SDK_DIR}/bin/tuda-engine")
+  message(FATAL_ERROR "TUDA_INSTALL_ENGINE is on, but tuda-engine is not installed")
+elseif(NOT ENGINE AND EXISTS "${SDK_DIR}/bin/tuda-engine")
+  message(FATAL_ERROR "TUDA_INSTALL_ENGINE is off, but tuda-engine is installed")
+endif()
 
 file(WRITE "${APP_DIR}/CMakeLists.txt" [=[
 cmake_minimum_required(VERSION 3.20)

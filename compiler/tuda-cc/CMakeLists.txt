@@ -7,6 +7,7 @@ target_link_libraries(tuda-cc PRIVATE tuda_pack)
 target_compile_options(tuda-cc PRIVATE -Wall -Wextra)
 target_include_directories(tuda-cc PRIVATE ${PROJECT_SOURCE_DIR}/include)
 target_compile_definitions(tuda-cc PRIVATE
+  TUDA_VERSION_STRING="${TUDA_VERSION_STRING}"
   TUDA_CC_DEFAULT_CLANG="${TUDA_CLANGIR_CXX}"
   TUDA_CC_DEFAULT_HOST_CXX="${CMAKE_CXX_COMPILER}"
   TUDA_CC_DEFAULT_PACK="$<TARGET_FILE:tuda-pack>"
@@ -22,6 +23,15 @@ endif()
 
 add_test(NAME tuda-cc.help COMMAND tuda-cc --help)
 set_tests_properties(tuda-cc.help PROPERTIES PASS_REGULAR_EXPRESSION "Usage: tuda-cc")
+add_test(NAME tuda-cc.version COMMAND tuda-cc --version)
+set_tests_properties(tuda-cc.version PROPERTIES
+  PASS_REGULAR_EXPRESSION "^tuda-cc ${TUDA_VERSION_STRING}\n")
+# An ordinary compiler in place of ClangIR: the message must say what is missing.
+add_test(NAME tuda-cc.error.no_clangir
+  COMMAND tuda-cc ${PROJECT_SOURCE_DIR}/examples/vector_add/vector_add_kernel.cpp
+          --clang ${CMAKE_CXX_COMPILER} --emit cir -o no_clangir.cir)
+set_tests_properties(tuda-cc.error.no_clangir PROPERTIES
+  PASS_REGULAR_EXPRESSION "has no ClangIR support")
 
 if(NOT TARGET tpu-opt OR NOT TUDA_CLANGIR_CXX)
   find_package(Python3 COMPONENTS Interpreter)

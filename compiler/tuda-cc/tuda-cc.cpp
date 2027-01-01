@@ -7,6 +7,7 @@
 // the canonical flags (docs/conventions.md) and reads a few attributes back
 // from tpu-opt's output for the host header. Plain C++17, POSIX.
 #include <dirent.h>
+#include <fcntl.h>
 #include <spawn.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -114,6 +115,7 @@ when --link / --emit exe / --host is passed.
   --tpu-opt PATH        tpu-opt ($TUDA_TPU_OPT)
   --tuda-pack PATH      tuda-pack ($TUDA_PACK)
   -v                    print the commands
+  --version             print the version
   -h, --help            this text
 
 Tools not given are looked up next to tuda-cc, then at their build-tree paths.
@@ -314,25 +316,45 @@ std::string Quote(const std::string& s) {
   return r + "'";
 }
 
+// The exit status, or -1 when the tool was killed by a signal.
+int Spawn(const std::vector<std::string>& args, bool quiet = false) {
+  std::vector<char*> argv;
+  for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
+  argv.push_back(nullptr);
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  if (quiet) posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+  pid_t pid;
+  int rc = posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+  posix_spawn_file_actions_destroy(&actions);
+  if (rc) Die("cannot run " + args[0] + ": " + std::strerror(rc));
+  int status = 0;
+  if (waitpid(pid, &status, 0) < 0) Die("waitpid failed");
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
 void Run(const std::vector<std::string>& args) {
   if (verbose) {
     for (const std::string& a : args) std::cerr << Quote(a) << ' ';
     std::cerr << "\n";
   }
-  std::vector<char*> argv;
-  for (const std::string& a : args) argv.push_back(const_cast<char*>(a.c_str()));
-  argv.push_back(nullptr);
-  pid_t pid;
-  if (int rc = posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ))
-    Die("cannot run " + args[0] + ": " + std::strerror(rc));
-  int status = 0;
-  if (waitpid(pid, &status, 0) < 0) Die("waitpid failed");
-  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
+  if (Spawn(args) != 0) {
     std::cerr << "tuda-cc: command failed:";
     for (const std::string& a : args) std::cerr << ' ' << Quote(a);
     std::cerr << "\n";
     std::exit(1);
   }
+}
+
+// A stock clang++ rejects the ClangIR flags with messages that do not say what
+// to do about it. The bundled and build-tree compilers need no check.
+void RequireClangIR(const std::string& clang) {
+  if (clang == TUDA_CC_DEFAULT_CLANG || clang == SelfDir() + "/clang++") return;
+  if (Spawn({clang, "-fclangir", "-emit-cir", "-x", "c++", "/dev/null", "-o", "/dev/null"}, true) == 0)
+    return;
+  Die(clang + " has no ClangIR support, which compiling device code needs.\n"
+      "  Use tuda-cc from the TUDA SDK, which includes the compiler, or do a full build\n"
+      "  and pass its clang++ with --clang or TUDA_CLANGIR_CXX (README.md, \"Install\").");
 }
 
 std::string ReadFile(const std::string& p) {
@@ -1446,6 +1468,9 @@ int main(int argc, char** argv) {
     if (a == "-h" || a == "--help") {
       std::cout << kHelp;
       return 0;
+    } else if (a == "--version") {
+      std::cout << "tuda-cc " << TUDA_VERSION_STRING << "\n";
+      return 0;
     } else if (a == "-k" || a == "--kernel") {
       std::string k = next();
       if (!groups.back().kernel.empty()) groups.emplace_back();
@@ -1573,6 +1598,7 @@ int main(int argc, char** argv) {
 
   // 1. C++ -> CIR (docs/conventions.md, "Device compile command").
   std::string clang = FindTool(clang_flag, "TUDA_CLANGIR_CXX", "clang++", TUDA_CC_DEFAULT_CLANG);
+  RequireClangIR(clang);
   std::vector<std::string> cc = {clang, "-std=c++17", "-O0", "-target", "x86_64-unknown-linux-gnu",
                                  "-fclangir", "-emit-cir", "-Xclang",
                                  "-fno-clangir-call-conv-lowering", "-ffp-contract=off", "-fno-math-errno",
