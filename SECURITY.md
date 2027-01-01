@@ -1,9 +1,9 @@
 # Security
 
-Please report vulnerabilities privately, through **Security → Report a vulnerability** on
-[GitHub](https://github.com/Komivu/TUDA/security). Only the latest release gets fixes.
+TUDA is a developer tool that runs on code you trust. Please report security problems like
+any other bug, in an [issue](https://github.com/Komivu/TUDA/issues).
 
-TUDA trusts its inputs in these places. Treat such files like executables:
+Treat these files like executables, and only use them from sources you trust:
 
 - **Compiled kernels** (`.mlir`, serialized Mosaic). `tuda_torch.load` checks the wrapper, not
   what the kernel does.
