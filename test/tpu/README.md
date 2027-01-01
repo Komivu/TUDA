@@ -86,6 +86,16 @@ dtype and bytes, including zero signs and NaN payloads). A missing output or
 changed tree is an error. `summarize.py` treats unversioned equality reports
 as numerical only. Speed ratios use numerically matching results.
 
+## SDK of 0.2.0-alpha.1 (2027-01-01 UTC)
+
+The archive that CI packed at commit `e3f5cbc`, unpacked on a Colab v5e-1 with Ubuntu 24.04 and
+libtpu 0.0.55. `scripts/check_sdk.sh` passed: the SDK compiled two examples on the machine and
+`hello_tpu` ran on the chip. Kernels built with this SDK passed
+[the TorchTPU validation](../../interop/torchtpu/README.md#reproduce) without JAX, including
+`torch.compile`, the gradients of causal attention and the FF2 example
+([log](../../interop/torchtpu/results/sdk-v5e-20270101.jsonl)). Attention took 1.239 ms against
+1.302 ms for PyTorch's own, as on 2026-12-30. It was not repeated on a v6e.
+
 ## TPU v6e (2026-12-31 UTC)
 
 [Measurements and exclusions](results_v6e_20261231.json) on a single Colab v6e-1 with
