@@ -113,7 +113,7 @@ jobs:
         run: |
           scripts/package_sdk.sh build deps dist
           mkdir check
-          cp scripts/check_sdk.sh "$(find build -name 'libtuda_mock_pjrt_plugin.so' | head -1)" check/
+          cp scripts/check_sdk.sh build/runtime/libtuda_mock_pjrt.so check/
       - uses: actions/upload-artifact@v7
         with:
           name: tuda-sdk
@@ -148,4 +148,4 @@ jobs:
         run: |
           (cd dist && sha256sum -c SHA256SUMS)
           tar -xJf dist/tuda-sdk-*.tar.xz
-          bash check/check_sdk.sh tuda-sdk-*/ check/libtuda_mock_pjrt_plugin.so
+          bash check/check_sdk.sh tuda-sdk-*/ check/libtuda_mock_pjrt.so

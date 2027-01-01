@@ -36,7 +36,7 @@ To do the same by hand after a [full build](building.md) with
 ```sh
 scripts/package_sdk.sh build deps dist
 tar -xf dist/tuda-sdk-*.tar.xz -C /tmp
-scripts/check_sdk.sh /tmp/tuda-sdk-*/ build/runtime/libtuda_mock_pjrt_plugin.so
+scripts/check_sdk.sh /tmp/tuda-sdk-*/ build/runtime/libtuda_mock_pjrt.so
 ```
 
 ## Checks on a TPU
