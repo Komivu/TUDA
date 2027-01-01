@@ -221,10 +221,20 @@ def split_top(text, sep=","):
 _MARKER = re.compile(r'tuda_tune_marker\s*\(\s*"(\w+)"\s*,\s*"(\w*)"\s*,\s*"((?:[^"\\]|\\.)*)"\s*\)')
 
 
+class Declarations(tuple):
+  """(tunables {name: [value exprs]}, sets [(name, expr)], requires [expr]),
+  with the TUDA_TUNE_INDEX declarations [(kernel, operand expr, rows expr)] as
+  .indices."""
+
+  def __new__(cls, tunables, sets, requires, indices):
+    self = super().__new__(cls, (tunables, sets, requires))
+    self.indices = indices
+    return self
+
+
 def parse_declarations(preprocessed):
-  """(tunables {name: [value exprs]}, sets [(name, expr)], requires [expr])
-  from the -DTUDA_TUNE_LIST preprocessor output."""
-  tunables, sets, requires = {}, [], []
+  """Declarations from the -DTUDA_TUNE_LIST preprocessor output."""
+  tunables, sets, requires, indices = {}, [], [], []
   for kind, name, arg in _MARKER.findall(preprocessed):
     arg = arg.replace('\\"', '"').replace("\\\\", "\\")
     if kind == "tunable":
@@ -233,9 +243,12 @@ def parse_declarations(preprocessed):
       tunables[name] = split_top(arg)
     elif kind == "set":
       sets.append((name, arg))
+    elif kind == "index":
+      operand, rows = split_top(arg)
+      indices.append((name, operand, rows))
     else:
       requires.append(arg)
-  return tunables, sets, requires
+  return Declarations(tunables, sets, requires, indices)
 
 
 def read_declarations(cxx, source, includes, defines):
@@ -396,7 +409,8 @@ def cmd_build(a):
       if inc_cand not in a.include:
         a.include = a.include + [inc_cand]
       break
-  tunables, sets, requires = read_declarations(a.cxx, a.source, a.include, defines)
+  decls = read_declarations(a.cxx, a.source, a.include, defines)
+  tunables, sets, requires = decls
   # The two independent kernels in dit_attention_aux_kernel.cpp share a
   # translation unit. Do not tune (or persist) the other kernel's controls.
   if "RA_BS" in tunables and "DCA_BQ" in tunables:
@@ -425,6 +439,13 @@ def cmd_build(a):
   default = default if len(default) == len(tunables) else None
   env = {k: v for k, v in macros.items() if k not in tunables}
   env.update(problem)
+  index_rows = {}
+  for name, operand, rows in decls.indices:
+    if name == a.kernel:
+      i = evaluate(operand, env)
+      if i >= len(a.operand) or parse_type(a.operand[i])[0] != "s32" or not parse_type(a.operand[i])[1]:
+        raise TuneError(f"TUDA_TUNE_INDEX({name}): operand {i} is not an s32 array")
+      index_rows[str(i)] = evaluate(rows, env)
   cands, dropped = enumerate_candidates(tunables, sets, requires, env)
   if a.limit and len(cands) > a.limit:
     raise TuneError(f"{len(cands)} candidates, more than --limit {a.limit}")
@@ -493,6 +514,7 @@ def cmd_build(a):
       "problem": problem_dict,
       "key": mkey,
       "declarations": decl_dict,
+      **({"index_rows": index_rows} if index_rows else {}),
       "default": default_id,
       "dropped_by_require": dropped,
       "build_fingerprint": build_fp,
@@ -855,12 +877,11 @@ class JaxBench:
         had = np.block([[had, had], [had, -had]])
       self.inputs[i + 3] = jnp.asarray(had / 16, jnp.bfloat16)
       self.inputs[i + 2] = (jnp.abs(self.inputs[i + 2]) + .5) / (64 * math.sqrt(self.inputs[i].shape[1]))
-    elif self.kind in ("h3_rms_mod", "h3_gated_res", "h3_gated_res_mod"):
-      idx = i + (1 if self.kind == "h3_rms_mod" else 2)
-      mod_rows = int(self.defs.get("H3_MOD_ROWS", 12))
-      tokens, lanes = self.types[idx][1]
-      self.inputs[idx] = jnp.broadcast_to(
-          jnp.arange(tokens, dtype=jnp.int32)[:, None] % mod_rows, (tokens, lanes))
+    # Arrays that index a table (TUDA_TUNE_INDEX): every row of it in turn.
+    for idx, rows in m.get("index_rows", {}).items():
+      dims = self.types[int(idx)][1]
+      steps = jnp.arange(dims[0], dtype=jnp.int32) % rows
+      self.inputs[int(idx)] = jnp.broadcast_to(steps.reshape([-1] + [1] * (len(dims) - 1)), dims)
     self.inputs = self._inputs_for()
 
   def _inputs_for(self, w=None, cand=None):
@@ -935,9 +956,8 @@ class JaxBench:
     # Dynamic grid extents depend on this candidate's tiles. A single step
     # would measure different token counts and compare uninitialized tails.
     if i and params:
-      for tile_key in ("GM_BM", "H3_BS", "ZI_BS", "RA_BS", "DCA_BQ", "FA_BQ"):
-        if tile_key not in params:
-          continue
+      # GM_BM, FA_BQ, DCA_BQ and the *_BS of element-wise kernels: rows per step.
+      for tile_key in [k for k in params if k in ("GM_BM", "DCA_BQ", "FA_BQ") or k.endswith("_BS")]:
         has_live = self.types[i] == ("s32", [1])
         n = live_rows(xs[i + int(has_live)].shape[0], i if has_live else None)
         for index, key in enumerate([tile_key] + (["FA_BK"] if i == 2 else [])):

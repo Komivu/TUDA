@@ -13,7 +13,10 @@
 //   TUDA_TUNE_SET(FA_NQ, FA_S / FA_BQ);         // derived, set by tuda-tune
 //   TUDA_TUNE_REQUIRE(FA_S % FA_BQ == 0);       // skip configs that break it
 //
-// Each is a declaration at namespace scope and takes a semicolon.
+//   TUDA_TUNE_INDEX(my_kernel, 2, ROWS);        // operand 2 holds row indices < ROWS
+//
+// Each is a declaration at namespace scope and takes a semicolon. Measuring uses
+// random operands; TUDA_TUNE_INDEX keeps those that index a table inside it.
 //
 // In a normal compile the declarations are checks only: TUDA_TUNE_SET is
 // static_assert(NAME == expr) and TUDA_TUNE_REQUIRE is static_assert(cond),
@@ -39,6 +42,7 @@
 #define TUDA_TUNABLE(NAME, ...) tuda_tune_marker("tunable", #NAME, #__VA_ARGS__)
 #define TUDA_TUNE_SET(NAME, ...) tuda_tune_marker("set", #NAME, #__VA_ARGS__)
 #define TUDA_TUNE_REQUIRE(...) tuda_tune_marker("require", "", #__VA_ARGS__)
+#define TUDA_TUNE_INDEX(KERNEL, ...) tuda_tune_marker("index", #KERNEL, #__VA_ARGS__)
 
 #else
 
@@ -60,6 +64,9 @@ template <class... V> constexpr bool tune_values_ok(V...) {
                 "TUDA_TUNE_SET: " #NAME " must equal " #__VA_ARGS__)
 #define TUDA_TUNE_REQUIRE(...)                                                 \
   static_assert(__VA_ARGS__, "TUDA_TUNE_REQUIRE: " #__VA_ARGS__)
+#define TUDA_TUNE_INDEX(KERNEL, OPERAND, ROWS)                                 \
+  static_assert((OPERAND) >= 0 && (ROWS) > 0,                                  \
+                "TUDA_TUNE_INDEX: " #KERNEL " needs an operand number and a row count")
 
 #endif
 

@@ -75,6 +75,16 @@ class Declarations(unittest.TestCase):
     self.assertEqual(dropped, 1)
     self.assertEqual(cands[-1], {"BQ": 1024, "BK": 512, "NQ": 2})
 
+  def test_index_operands(self):
+    d = tt.parse_declarations('tuda_tune_marker("tunable", "B", "8");'
+                              'tuda_tune_marker("index", "k", "DYN + 1, ROWS")')
+    self.assertEqual(tuple(d), ({"B": ["8"]}, [], []))
+    self.assertEqual(d.indices, [("k", "DYN + 1", "ROWS")])
+    # A model kernel declares its own; the tuner knows no model.
+    src = os.path.join(ROOT, "engine", "h3", "h3_kernels.cpp")
+    d = tt.read_declarations(ARGS.cxx, src, [os.path.join(ROOT, "include")], {})
+    self.assertEqual([k for k, _, _ in d.indices], ["h3_rms_mod"])
+
   def test_division_by_zero_drops(self):
     cands, dropped = tt.enumerate_candidates(
         {"B": ["0", "2"]}, [("N", "8 / B")], [], {})

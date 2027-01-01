@@ -188,7 +188,9 @@ Pinned upstreams (verified 2026-12-17):
   `pl.kernel` over a `pltpu.TensorCoreMesh` of K cores (`core_map`).
 
 * Tuning declarations (include/tuda/tune.h): `TUDA_TUNABLE(NAME, values...)`,
-  `TUDA_TUNE_SET(NAME, expr)` and `TUDA_TUNE_REQUIRE(cond)` at namespace scope.
+  `TUDA_TUNE_SET(NAME, expr)`, `TUDA_TUNE_REQUIRE(cond)` and
+  `TUDA_TUNE_INDEX(kernel, operand, rows)` at namespace scope. The last one names an
+  s32 operand that indexes a table, so that measuring does not feed it random values.
   A normal compile turns them into `static_assert`s (values are integers,
   `NAME == expr`, `cond` holds), so a wrong `-D` combination fails with the
   declaration in the message; with `-DTUDA_TUNE_LIST` they become markers that

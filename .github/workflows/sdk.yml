@@ -97,6 +97,7 @@ jobs:
       - name: Check compiled operators with the TorchTPU wheel (no TPU)
         run: |
           python interop/torchtpu/validate.py build build/torch-kernels --bench
+          python interop/torchtpu/validate.py build build/torch-kernels-v6e --bench --tune-db v6e
           # Keep libtpu out of the Pallas reference environment. Test direct
           # registration first, with no JAX installation in this venv.
           python -m venv build/torch-env
@@ -104,6 +105,7 @@ jobs:
           python -m pip install 'torch==2.15.0+cpu' --extra-index-url https://download.pytorch.org/whl/cpu
           python -m pip install 'torch_tpu==0.3.0' 'libtpu==0.0.55' numpy
           python interop/torchtpu/validate.py check build/torch-kernels --backend stablehlo
+          python interop/torchtpu/validate.py check build/torch-kernels-v6e --backend stablehlo
           python -m pip install 'jax==0.12.2' 'jaxlib==0.12.2'
           python interop/torchtpu/validate.py check build/torch-kernels --backend jax
       - name: Pack the SDK

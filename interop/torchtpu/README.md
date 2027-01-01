@@ -34,7 +34,9 @@ python -m pip install 'jax==0.12.2' 'jaxlib==0.12.2'
 ```python
 import torch, torch_tpu, tuda_torch
 
-add = tuda_torch.torch_op("add.mlir", backend="stablehlo")
+kernel = tuda_torch.load("add.mlir")
+name = kernel.versioned_name(backend="stablehlo")
+add = tuda_torch.torch_op(kernel, name, backend="stablehlo")
 x = torch.ones((32, 128), dtype=torch.float32, device="tpu")
 y = add(x, x)
 torch.testing.assert_close(y.cpu(), torch.full((32, 128), 2.0))
@@ -43,7 +45,12 @@ torch.testing.assert_close(y.cpu(), torch.full((32, 128), 2.0))
 Register **before** tracing. Give every specialization its own name, e.g.
 `torch_op(path, "tuda::gemm_up")`. Registering another implementation under
 the same name can change the meaning of an already traced graph; TUDA rejects it.
-Re-register in a new process before loading an exported graph.
+This also matters **across processes**: a shared PyTorch graph cache can
+return an old compiled operator even though the current eager registration
+and its registry key are correct. Use `kernel.versioned_name(...)` as above
+for replaceable artifacts. Re-register the same module, adapter and operator
+name in a new process before loading an exported graph. If names must stay
+fixed, isolate `TORCHINDUCTOR_CACHE_DIR` by build before importing PyTorch.
 
 ## Contract
 

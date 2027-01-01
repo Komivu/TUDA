@@ -47,6 +47,19 @@ class Interop(unittest.TestCase):
     with self.assertRaisesRegex(ValueError, "row-major"):
       tuda_torch.load(text.replace("dense<[1, 0]>", "dense<[0, 1]>"))
 
+  def test_versioned_name(self):
+    path = pack(self.tmp.name, "specialized", ["f32[8,128]"], ["f32[8,128]"])
+    k = tuda_torch.load(path)
+    name = k.versioned_name()
+    self.assertTrue(name.startswith("tuda::specialized__jax_"))
+    self.assertEqual(tuda_torch.load(Path(path).read_text()).versioned_name(), name)
+    self.assertNotEqual(k.versioned_name(backend="stablehlo"), name)
+    self.assertTrue(k.versioned_name("ops::custom").startswith("ops::custom__jax_"))
+    # Same name, signature and file, different compiled module.
+    replaced = pack(self.tmp.name, "specialized", ["f32[8,128]"], ["f32[8,128]"],
+                    "--vmem-limit-bytes", "33554432")
+    self.assertNotEqual(tuda_torch.load(replaced).versioned_name(), name)
+
   def test_purity(self):
     for extra, message in [
         (["--alias", "0:0"], "aliasing"), (["--has-side-effect"], "side-effect"),

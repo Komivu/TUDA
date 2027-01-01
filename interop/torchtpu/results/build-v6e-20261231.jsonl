@@ -1,0 +1,10 @@
+{"set": "generic", "artifact": "vector_add.mlir", "build_ms": 255.0390680000021, "size": 2402}
+{"set": "generic", "artifact": "_flash_attention_kernel.mlir", "build_ms": 787.6955050000163, "size": 6888}
+{"set": "generic", "artifact": "_flash_attention_dkv_kernel.mlir", "build_ms": 776.2140060000036, "size": 7044}
+{"set": "generic", "artifact": "_flash_attention_dq_kernel.mlir", "build_ms": 762.7464450000048, "size": 6462}
+{"set": "generic", "artifact": "gate0.mlir", "build_ms": 517.0629609999935, "size": 3407}
+{"set": "generic", "artifact": "gate2.mlir", "build_ms": 526.5017499999942, "size": 4283}
+{"set": "generic", "artifact": "flash_attention_dit.mlir", "build_ms": 411.5796290000162, "size": 5746}
+{"set": "generic", "artifact": "ff2.mlir", "build_ms": 399.4263179999962, "size": 11697}
+{"set": "v6e", "artifact": "flash_attention_dit.mlir", "compiled_ms": 418.38389800000186, "defines": {"FA_B": "1", "FA_BK": "2048", "FA_BQ": "2048", "FA_EXP2": "1", "FA_H": "24", "FA_NK": "2", "FA_NKC": "1", "FA_NQ": "2", "FA_ONES": "1", "FA_S": "4096", "FA_T": "0"}, "grid": [1, 24, 2, 1], "sha256": "98e6abd8106c42115ac2e9cbf2d40da8ebd645f8a00b430ce1b2cdd6e114eecb"}
+{"set": "v6e", "artifact": "ff2.mlir", "compiled_ms": 412.77000899998484, "defines": {"GM_BM": "512", "GM_BN": "512", "GM_K": "12288", "GM_KC": "12288", "GM_M": "4096", "GM_N": "3072", "GM_NBUF": "4", "GM_NM": "8", "GM_NN": "6", "TUDA_MAX_BLOCK_BYTES": "104857600"}, "grid": [8], "sha256": "fa5c66eaac0f7caa7fa8277e002cad5f678efa54d9a0bfb30e66f88ae0bf63da"}

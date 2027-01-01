@@ -35,6 +35,18 @@ class Kernel:
   backend_config: str = dataclasses.field(repr=False)
   stablehlo: str = dataclasses.field(default="", repr=False)
 
+  def versioned_name(self, base=None, *, backend="jax"):
+    """An operator name that changes with the compiled module and the adapter.
+
+    PyTorch's on-disk graph cache goes by the operator name. A process that
+    registers another kernel under a name used before can get the old one from
+    torch.compile, without an error.
+    """
+    prefix = base or f"tuda::{self.name}"
+    module = self.stablehlo or repr((self.operands, self.results, self.backend_config))
+    digest = hashlib.sha256(module.encode()).hexdigest()
+    return f"{prefix}__{backend}_{digest[:32]}"
+
 
 def _unescape(text):
   # MLIR string literals: \" \\ \n \t and two hex digits.
@@ -214,8 +226,9 @@ def torch_op(kernel, name=None, *, backend="jax"):
   """Registers a fixed-shape kernel as a PyTorch operator.
 
   'jax' (default) uses the public jax_op API. 'stablehlo' uses TorchTPU's
-  private MLIR registry and does not require JAX. Use distinct operator
-  names for different specializations of the same kernel.
+  private MLIR registry and does not require JAX. Without a name, the
+  operator gets Kernel.versioned_name(). A name of your own must change with
+  the kernel, also between processes that share a graph cache.
   """
   import torch
 
@@ -225,7 +238,7 @@ def torch_op(kernel, name=None, *, backend="jax"):
     raise ValueError("direct registration requires an unmodified tuda-pack module")
   if not kernel.operands:
     raise ValueError("a PyTorch operator needs at least one input tensor for device dispatch")
-  name = name or f"tuda::{kernel.name}"
+  name = name or kernel.versioned_name(backend=backend)
   if not re.fullmatch(r"[A-Za-z_]\w*::[A-Za-z_]\w*", name):
     raise ValueError("expected a PyTorch operator name of the form namespace::operator")
   namespace, symbol = name.split("::")

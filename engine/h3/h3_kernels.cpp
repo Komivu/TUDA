@@ -52,6 +52,7 @@ static_assert(H3_ROT_DIM == 0 ||
 TUDA_TUNABLE(H3_BS, 128, 256, 512);
 TUDA_TUNE_REQUIRE(H3_S % H3_BS == 0);
 TUDA_TUNE_SET(H3_NS, H3_S / H3_BS);
+TUDA_TUNE_INDEX(h3_rms_mod, H3_DYN + 1, H3_MOD_ROWS);
 
 #if H3_DYN
 #define H3_GRID dyn

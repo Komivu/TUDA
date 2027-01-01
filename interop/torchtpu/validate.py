@@ -27,9 +27,12 @@ def report(**fields):
 def build(args):
   args.directory.mkdir(parents=True, exist_ok=True)
 
-  def compile_one(src, kernel, operands, results, *, flags=(), level=2, stem=None):
+  def compile_one(src, kernel, operands, results, *, flags=(), level=2, stem=None, tuned=False):
     path = args.directory / f"{stem or kernel}.mlir"
+    config = args.directory / f"{stem or kernel}.json"
     cmd = [args.cc, ROOT / src, "-k", kernel, "--kernel-opt", str(level), *flags, "-o", path]
+    if tuned:
+      cmd += ["--write-config", config]
     for kind, specs in (("--operand", operands), ("--result", results)):
       for spec in specs:
         cmd.extend([kind, spec])
@@ -37,6 +40,8 @@ def build(args):
     subprocess.run(cmd, check=True)
     elapsed = time.perf_counter() - start
     tuda_torch.load(path)
+    if tuned and json.loads(config.read_text())["kernels"][0]["tune_source"] != "tune_db":
+      raise ValueError(f"{args.tune_db} has no entry for {kernel}")
     report(artifact=path.name, build_ms=1000 * elapsed, size=path.stat().st_size)
 
   vec = "f32[32,128]"
@@ -52,18 +57,23 @@ def build(args):
     for level in (0, 2):
       compile_one("test/tpu/optimizer/naive.cpp", "stream_gate__naive", [gate] * 2, [gate],
                   level=level, stem=f"gate{level}")
+    vmem = ["-Xpack", "--vmem-limit-bytes", "-Xpack", "104857600"]
+    if args.tune_db:
+      attn_tiles = ["-DFA_B=1", "-DFA_H=24", "-DFA_S=4096", "--tune-db", args.tune_db]
+      ff2_tiles = ["-DGM_M=4096", "-DGM_N=3072", "--tune-db", args.tune_db]
+    else:
+      attn_tiles = ["-DFA_BQ=2048", "-DFA_NQ=2", "-DTUDA_MAX_BLOCK_BYTES=104857600"]
+      ff2_tiles = ["-DGM_KC=12288", "-DGM_NBUF=2"]
     attn = "bf16[1,24,4096,128]"
     compile_one("engine/flash_attention_dit_kernel.cpp", "flash_attention_dit", [attn] * 3, [attn],
-                flags=["-DFA_BQ=2048", "-DFA_NQ=2", "-DTUDA_MAX_BLOCK_BYTES=104857600",
-                       "-Xpack", "--vmem-limit-bytes", "-Xpack", "104857600"])
+                flags=attn_tiles + vmem, tuned=bool(args.tune_db))
     # Separate benchmark in convrot.py: FF2 has a different output shape
     # and cannot be timed in the dependent chains below.
     compile_one("engine/w8a8_convrot_gemm_kernel.cpp", "w8a8_convrot_gemm",
                 ["bf16[4096,12288]", "s8[3072,12288]", "f32[1,3072]", "bf16[256,256]"],
                 ["bf16[4096,3072]"], stem="ff2",
-                flags=["-DGM_K=12288", "-DGM_KC=12288", "-DGM_NBUF=2",
-                       "-DTUDA_MAX_BLOCK_BYTES=104857600",
-                       "-Xpack", "--vmem-limit-bytes", "-Xpack", "104857600"])
+                flags=["-DGM_K=12288", "-DTUDA_MAX_BLOCK_BYTES=104857600", *ff2_tiles, *vmem],
+                tuned=bool(args.tune_db))
 
 
 def check(args):
@@ -76,7 +86,8 @@ def check(args):
     raise ValueError(f"no modules in {args.directory}")
   for path in paths:
     kernel = tuda_torch.load(path)
-    op = tuda_torch.torch_op(kernel, f"tuda_check::{path.stem}", backend=args.backend)
+    name = kernel.versioned_name(f"tuda_check::{path.stem}", backend=args.backend)
+    op = tuda_torch.torch_op(kernel, name, backend=args.backend)
     xs = tuple(torch.empty(shape, dtype=getattr(torch, dt), device="meta") for shape, dt in kernel.operands)
     output = op(*xs)
     outputs = output if isinstance(output, tuple) else (output,)
@@ -89,7 +100,7 @@ def check(args):
         return op(*inputs)
 
     graph = torch.export.export(Wrapped(), xs, strict=True).graph
-    target = getattr(torch.ops.tuda_check, path.stem).default
+    target = getattr(torch.ops.tuda_check, name.split("::")[1]).default
     if sum(node.target == target for node in graph.nodes) != 1:
       raise AssertionError(graph)
     if args.backend == "jax":
@@ -113,7 +124,9 @@ def run(args):
          torch_tpu=importlib.metadata.version("torch_tpu"), libtpu=importlib.metadata.version("libtpu"))
 
   def op(stem):
-    return tuda_torch.torch_op(args.directory / f"{stem}.mlir", f"tuda_check::{stem}", backend=args.backend)
+    kernel = tuda_torch.load(args.directory / f"{stem}.mlir")
+    name = kernel.versioned_name(f"tuda_check::{stem}", backend=args.backend)
+    return tuda_torch.torch_op(kernel, name, backend=args.backend)
 
   def compiled(fn):
     return torch.compile(fn, backend="tpu", fullgraph=True, dynamic=False)
@@ -192,6 +205,9 @@ def benchmark(args, torch, op, compiled, error):
       if not rel < tolerance:
         raise AssertionError((name, rel))
       chain(fn, 2)
+    if "TUDA.compile" in outputs:
+      if not torch.equal(outputs["TUDA"].view(torch.uint8), outputs["TUDA.compile"].view(torch.uint8)):
+        raise AssertionError("compiled TUDA differs from eager; check operator identity and graph cache")
     if "level0" in outputs:
       if not torch.equal(outputs["level0"].view(torch.uint8), outputs["level2"].view(torch.uint8)):
         raise AssertionError("optimization changed the output bytes")
@@ -228,6 +244,7 @@ if __name__ == "__main__":
   parser.add_argument("--cc", default=os.environ.get("TUDA_CC", ROOT / "build/compiler/tuda-cc/tuda-cc"))
   parser.add_argument("--backend", choices=["jax", "stablehlo"], default="jax")
   parser.add_argument("--bench", action="store_true")
+  parser.add_argument("--tune-db", help="build: take the attention and FF2 tiles from v5e, v6e or a DB file")
   parser.add_argument("--rounds", type=int, default=21)
   parser.add_argument("--calls", type=int, default=20)
   options = parser.parse_args()

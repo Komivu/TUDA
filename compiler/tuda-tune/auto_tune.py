@@ -183,7 +183,7 @@ def cmd_verify(a):
     env["TUDA_CC"] = a.tuda_cc
 
   target = spec.get("verify_target")
-  if target in ("zimage", "dit_block", "h3"):
+  if target:
     out_dir = a.out or os.path.join(os.path.dirname(db_path), f"verify_{target}")
     directory = "block" if target == "dit_block" else target
     script = os.path.join(ROOT, "engine", directory, f"build_{directory}.sh")
@@ -234,7 +234,7 @@ def cmd_verify(a):
     if a.check_build_only:
       return 0
   elif a.check_build_only:
-    raise tt.TuneError(f"{a.spec}: --check-build-only requires verify_target zimage, dit_block or h3")
+    raise tt.TuneError(f"{a.spec}: --check-build-only needs a verify_target in the spec")
 
   vcmd = a.cmd or spec.get("verify_cmd")
   if not vcmd:
