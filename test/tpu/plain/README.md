@@ -7,7 +7,7 @@ tuned variants and some compiler improvements followed, so the results are
 not a held-out evaluation. Some kernels still pad inputs despite support for
 [smaller VMEM blocks](../../../docs/conventions.md#vmem-block-shapes).
 
-Run from the repository root with the [full compiler](../../../README.md#part-2--full-compiler-linux-x86-64)
+Run from the repository root with the [full compiler](../../../docs/building.md#full-compiler-linux-x86-64)
 and JAX. Set `TUDA_CC` if `tuda-cc` is not in `build/compiler/tuda-cc/`. For the
 TPU run, use [these versions](../requirements.txt).
 
@@ -23,7 +23,7 @@ levels 0 and 2 (`opt_bits_equal`).
 
 ## Results
 
-Both tables were measured on 2026-12-25 on a TPU v5e-1 with libtpu 0.0.55.
+The first and the last table were measured on 2026-12-25 on a TPU v5e-1 with libtpu 0.0.55.
 
 The first table shows median µs per call over 11 rounds with the variants timed
 in shuffled order. “As written” and “Tuned” use level 0; “Tuned” builds
@@ -65,6 +65,32 @@ that dispatch cost, especially for attention, rope and kmeans, with caution.
   points never return. This is not proved for rounded arithmetic. The tuned
   attention and kmeans files document overflow and near-tie differences.
   Jacobi pipelines copies across all blocks rather than just the merged steps.
+
+### On a TPU v6e
+
+The same on a v6e-1 on 2026-12-31 (commit `e0e27d9`, libtpu 0.0.55). Every variant met its
+tolerance, and levels 0 and 2 were byte-identical. A tiny call took 61 µs.
+
+| Kernel | As written | `--kernel-opt 2` | and `--fast-math` | Tuned | Pallas | XLA |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| softmax | 231 | 225 | 232 | – | 223 | 472 |
+| rmsnorm | 228 | 232 | 224 | – | 225 | 350 |
+| swiglu | 201 | 201 | 200 | – | 199 | 144 |
+| adam | 406 | 402 | 411 | – | 393 | 408 |
+| attention | 104 | 101 | 101 | 67 | 103 | 135 |
+| cross_entropy | 250 | 244 | 243 | – | 246 | 488 |
+| rope | 106 | 65 | 65 | 66 | 105 | 88 |
+| black_scholes | 228 | 228 | 233 | – | 220 | 646 |
+| mandelbrot | 575 | 223 | 223 | 176 | 574 | 1012 |
+| jacobi | 328 | 286 | 286 | 213 | 327 | 1014 |
+| nbody | 410 | 409 | 348 | 152 | 409 | 867 |
+| kmeans | 121 | 107 | 107 | 71 | 121 | 79 |
+| cumsum | 132 | 116 | 115 | – | 131 | 554 |
+| fir | 844 | 663 | 662 | 346 | 655 | 1952 |
+
+Mandelbrot gained 2.6× from level 2, rope 1.6×, and fir, jacobi, kmeans and cumsum 1.1× to 1.3×.
+Softmax, rmsnorm, swiglu, adam, cross_entropy and black_scholes varied by up to 10%
+between rounds (interquartile range), so small differences there mean nothing. XLA was faster for swiglu and kmeans, as on the v5e, and level for adam.
 
 ## Isolating grid merging
 

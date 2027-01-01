@@ -2,6 +2,20 @@
 
 ## 0.2.0-alpha.1
 
+The first release with a prebuilt SDK, an alpha for developers. Tested on one TPU v5e
+chip and one v6e chip. See [compatibility](docs/compatibility.md)
+for versions and limits.
+
+### Release
+
+- The SDK for Linux x86-64 includes the ClangIR compiler, so nobody has to build LLVM first.
+  CI builds it, runs every test that needs no TPU, checks it in a clean container and publishes it.
+- The example model engines are not in the SDK. `-DTUDA_INSTALL_ENGINE=OFF` leaves
+  `tuda-engine` out of your own installation; the default still installs it.
+- `tuda-cc --version`. Without a ClangIR compiler, `tuda-cc` now says so and what to do.
+- Validated on a [TPU v6e](test/tpu/README.md#tpu-v6e-2026-12-31-utc):
+  173 of 182 kernels byte-identical to Pallas, 520 of 520 random kernels equal at levels 0 and 2.
+
 ### Compiler
 
 - `tuda-cc` checks full tensor counts, dtypes, ranks, dynamic grid scalars,
@@ -41,7 +55,7 @@
 - Kernels may use structs, arrays, `std::array`, pointers into locals and
   `constexpr` tables with run-time indices, 8, 16 and 64-bit integers, float
   comparisons, `std::` math functions and single Tile elements (`t[k]`). The
-  [C++ subset](README.md#current-c-subset-limitations) lists what is missing.
+  [C++ subset](docs/cpp-subset.md) lists what is missing.
 - VMEM blocks can span a whole array dimension smaller than a TPU tile, or
   a supported fraction of the tile's rows. `tuda-cc` checks the array shapes
   when packing the kernel. See [the shape rules](docs/conventions.md#vmem-block-shapes).
@@ -51,8 +65,10 @@
   `wait_send()` and `wait_recv()` may replace the existing combined wait.
   This does not add multi-device execution to the standalone PJRT runtime.
 
-### H3
+### H3 (example)
 
+- The tuning spec moved from `compiler/tuda-tune/specs/h3.json` to `engine/h3/tune.json`. The
+  tuner has no H3 code left: a kernel declares operands that index a table with `TUDA_TUNE_INDEX`.
 - `H3_ROUTE_HEADS=14` builds routed attention for groups of 14 heads. This makes
   buckets from 81,920 rows buildable and was 9-13% faster per block from 38,867 to
   72,288 live rows. The default is unchanged. See [engine/h3](engine/h3/README.md).
@@ -73,6 +89,11 @@
 
 ### PyTorch
 
+- **Fixed wrong results from `torch.compile`** after replacing a kernel. PyTorch's on-disk graph
+  cache goes by the operator name, so a new process could run the previous kernel. Without a name,
+  `torch_op` now adds a hash of the module to it. `Kernel.versioned_name()` does the same
+  for a name of your own.
+- `validate.py build --tune-db` and `compare.py` build and time kernels with the tiles of a chip.
 - `torch_op(..., backend="stablehlo")` registers a complete TUDA module
   without JAX using a private TorchTPU binding. The public `jax_op` path
   remains the default. Both adapters check the packer contract and reject
@@ -110,6 +131,8 @@
 
 ### Upgrade notes
 
+Operators registered with `torch_op(path)` have new names. Export graphs again that refer to
+`tuda::KERNEL`, or pass that name.
 Rebuild bundles, including generated headers. Start a fresh TPU result
 directory and remeasure attention tuning entries before using them as
 performance baselines. The model performance tables predate these changes.

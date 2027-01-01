@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 440" width="1120" height="440" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">How TUDA works</title>
+<desc id="d">A C++17 kernel goes through tuda-cc: ClangIR, Mosaic MLIR, the optimizer and a StableHLO file. That file runs on a TPU from a C++ program or from PyTorch. tuda-tune feeds measured settings back.</desc>
+<defs><marker id="dim" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#5c6166"/></marker><marker id="blue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#257de0"/></marker></defs>
+<rect width="1120" height="440" fill="#ffffff"/>
+<rect x="20" y="20" width="250" height="400" rx="12" fill="#f6f7f9"/>
+<circle cx="48" cy="48" r="12" fill="#257de0"/>
+<text x="48" y="53" font-size="14" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<text x="70" y="54" font-size="17" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Write</text>
+<text x="121" y="54" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">any editor</text>
+<rect x="290" y="20" width="500" height="400" rx="12" fill="#f6f7f9"/>
+<circle cx="318" cy="48" r="12" fill="#257de0"/>
+<text x="318" y="53" font-size="14" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<text x="340" y="54" font-size="17" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Compile</text>
+<text x="413" y="54" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">Linux x86-64, no TPU needed</text>
+<rect x="810" y="20" width="290" height="400" rx="12" fill="#f6f7f9"/>
+<circle cx="838" cy="48" r="12" fill="#257de0"/>
+<text x="838" y="53" font-size="14" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<text x="860" y="54" font-size="17" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Run</text>
+<text x="901" y="54" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">TPU VM, no compiler needed</text>
+<rect x="40" y="90" width="210" height="170" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="56" y="180.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve"></text>
+<text x="56" y="118" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">C++17 kernel</text>
+<text x="56" y="144" font-size="11.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">TUDA_GLOBAL(grid&lt;4&gt;)</text>
+<text x="56" y="162" font-size="11.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">void add(Rows x, Rows y,</text>
+<text x="56" y="180" font-size="11.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">         Rows z) {</text>
+<text x="56" y="198" font-size="11.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">  z.store(x.load()</text>
+<text x="56" y="216" font-size="11.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">        + y.load());</text>
+<text x="56" y="234" font-size="11.5" fill="#191919" font-weight="400" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">}</text>
+<rect x="300" y="74" width="480" height="214" rx="10" fill="none" stroke="#d5d9de"/>
+<text x="312" y="97" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">tuda-cc</text>
+<rect x="310" y="110" width="215" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="326" y="139.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">ClangIR</text>
+<text x="326" y="158.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">real C++ front end</text>
+<rect x="555" y="110" width="215" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="571" y="139.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Mosaic MLIR</text>
+<text x="571" y="158.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">OpenXLA&#x27;s TPU kernel dialect</text>
+<rect x="555" y="210" width="215" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="571" y="239.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">Optimizer</text>
+<text x="571" y="258.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">--kernel-opt 2, optional</text>
+<rect x="310" y="210" width="215" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<rect x="310" y="210" width="4" height="66" rx="2" fill="#257de0"/>
+<text x="326" y="239.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">StableHLO file</text>
+<text x="326" y="258.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">portable, one custom call</text>
+<path d="M250 143 L306 143" fill="none" stroke="#5c6166" stroke-width="1.6"  marker-end="url(#dim)"/>
+<path d="M525 143 L551 143" fill="none" stroke="#5c6166" stroke-width="1.6"  marker-end="url(#dim)"/>
+<path d="M662 176 L662 206" fill="none" stroke="#5c6166" stroke-width="1.6"  marker-end="url(#dim)"/>
+<path d="M555 243 L529 243" fill="none" stroke="#5c6166" stroke-width="1.6"  marker-end="url(#dim)"/>
+<rect x="830" y="90" width="250" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="846" y="119.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">C++ program</text>
+<text x="846" y="138.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">TUDA runtime, no Python</text>
+<rect x="830" y="172" width="250" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="846" y="201.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">PyTorch</text>
+<text x="846" y="220.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">an operator through TorchTPU</text>
+<rect x="830" y="290" width="250" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<rect x="830" y="290" width="4" height="66" rx="2" fill="#257de0"/>
+<text x="846" y="319.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">TPU v5e, v6e</text>
+<text x="846" y="338.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">libtpu does the final compile</text>
+<path d="M417 276 L417 306 L800 306 L800 123" fill="none" stroke="#257de0" stroke-width="2"/>
+<path d="M800 123 L826 123" fill="none" stroke="#257de0" stroke-width="2"  marker-end="url(#blue)"/>
+<path d="M800 205 L826 205" fill="none" stroke="#257de0" stroke-width="2"  marker-end="url(#blue)"/>
+<path d="M955 238 L955 286" fill="none" stroke="#5c6166" stroke-width="1.6"  marker-end="url(#dim)"/>
+<rect x="300" y="330" width="480" height="66" rx="8" fill="#ffffff" stroke="#d5d9de"/>
+<text x="316" y="359.0" font-size="15" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">tuda-tune</text>
+<text x="316" y="378.0" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">tries tile sizes on a TPU and keeps the fastest</text>
+<path d="M955 356 L955 376 L784 376" fill="none" stroke="#5c6166" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#dim)"/>
+<path d="M350 330 L350 292" fill="none" stroke="#5c6166" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#dim)"/>
+</svg>

@@ -11,6 +11,11 @@ to 3 currently run the same passes on Mosaic IR before libtpu sees it. They targ
 the same output bytes as level 0. In the runtime, set
 `JitKernelSpec::compile_args = {"--kernel-opt", "2"}`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/optimizer-dark.svg">
+  <img src="images/optimizer-light.svg" alt="As written, each block is copied in, computed and copied out before the next starts. With --kernel-opt 2 these steps overlap between neighbouring blocks, and the output stays the same.">
+</picture>
+
 ## What it does
 
 | Pass | Rewrite |
@@ -58,8 +63,8 @@ or exceeds VMEM, compare with `--merge-steps 1` and with level 0.
 
 ## Results
 
-The [14-kernel v5e comparison](../test/tpu/plain/README.md) covers plain
-kernels, hand tuning, Pallas, XLA and the effect of grid merging.
+The [14-kernel comparison](../test/tpu/plain/README.md) on a v5e and a v6e covers
+plain kernels, hand tuning, Pallas and XLA, and on the v5e the effect of grid merging.
 
 The [microbenchmarks](../test/tpu/optimizer/naive.cpp) below isolate specific
 rewrites (v5e-1, libtpu 0.0.55, `f32[32768,512]`). “As written” and “Hand-tuned”
@@ -130,4 +135,6 @@ outside the array: those values can change when grid steps are merged.
   for individual modules, or `engine_kernels.sh` with `compare.py` for engine kernels.
   `rebuild_difftest.py` rebuilds the Pallas comparison for `tpu_validate.py`.
 
-The performance of these passes on a v6e has not been measured.
+On a v6e the same suites gave equal bytes at levels 0 and 2
+([record](../test/tpu/README.md#tpu-v6e-2026-12-31-utc)). The cost model for merging grid
+steps is fitted on a v5e only.

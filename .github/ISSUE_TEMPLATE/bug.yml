@@ -1,0 +1,35 @@
+name: Bug report
+description: A wrong result, a crash, or a kernel that does not compile
+labels: [bug]
+body:
+  - type: dropdown
+    attributes:
+      label: What goes wrong?
+      options:
+        - Wrong result on the TPU
+        - tuda-cc fails or crashes
+        - libtpu rejects the compiled kernel
+        - Runtime or PyTorch adapter
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Kernel and commands
+      description: The smallest kernel that shows it, the exact tuda-cc command and the full error.
+      render: cpp
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Versions
+      placeholder: |
+        tuda-cc --version:
+        TPU (v5e, v6e):
+        libtpu:
+        torch / torch_tpu / jax, if used:
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Does --kernel-opt 0 change it?

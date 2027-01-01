@@ -9,7 +9,6 @@ tuda-cc examples/hello_tpu/hello_tpu.cpp -o hello_tpu
 TUDA_PJRT_PLUGIN=/path/to/libtpu.so ./hello_tpu
 ```
 
-This needs the [full compiler build](../../README.md#part-2--full-compiler-linux-x86-64).
-The `tuda-cc` of a host-only build has no ClangIR compiler and stops with
-`unknown argument '-emit-cir'`. With an SDK installed from the full build
-(`/opt/tuda/bin/tuda-cc`), no flags beyond `-o` are needed.
+This needs `tuda-cc` from the [SDK](../../README.md#install) or from a
+[full compiler build](../../docs/building.md#full-compiler-linux-x86-64). The one of a
+host build has no ClangIR compiler and says so.

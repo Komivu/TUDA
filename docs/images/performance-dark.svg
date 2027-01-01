@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" width="1120" height="300" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">TUDA kernels called from PyTorch, milliseconds per call</title>
+<desc id="d">attention on v6e: TUDA 0.55 ms, baseline 0.68 ms; ff2 on v6e: TUDA 0.65 ms, baseline 1.58 ms; attention on v5e: TUDA 1.24 ms, baseline 1.30 ms; ff2 on v5e: TUDA 1.42 ms, baseline 3.54 ms</desc>
+<defs><marker id="dim" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#a3a9b1"/></marker><marker id="blue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#338ced"/></marker></defs>
+<rect width="1120" height="300" fill="#0d1117"/>
+<text x="24" y="36" font-size="16" fill="#efefef" font-weight="600" text-anchor="start" xml:space="preserve">Called from PyTorch, ms per call (lower is better)</text>
+<rect x="24" y="52" width="12" height="12" rx="3" fill="#338ced"/>
+<text x="42" y="63" font-size="13" fill="#a3a9b1" font-weight="400" text-anchor="start" xml:space="preserve">TUDA</text>
+<rect x="100" y="52" width="12" height="12" rx="3" fill="#e76624"/>
+<text x="118" y="63" font-size="13" fill="#a3a9b1" font-weight="400" text-anchor="start" xml:space="preserve">baseline</text>
+<text x="24" y="98" font-size="15" fill="#efefef" font-weight="600" text-anchor="start" xml:space="preserve">Attention</text>
+<text x="24" y="117" font-size="13" fill="#a3a9b1" font-weight="400" text-anchor="start" xml:space="preserve">bf16, 24 heads x 4096 tokens, against PyTorch SDPA</text>
+<line x1="68.0" x2="68.0" y1="132" y2="262" stroke="#363c45"/>
+<text x="68.0" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">0</text>
+<line x1="211.33333333333334" x2="211.33333333333334" y1="132" y2="262" stroke="#272d36"/>
+<text x="211.33333333333334" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">0.5</text>
+<line x1="354.6666666666667" x2="354.6666666666667" y1="132" y2="262" stroke="#272d36"/>
+<text x="354.6666666666667" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">1</text>
+<line x1="498.0" x2="498.0" y1="132" y2="262" stroke="#272d36"/>
+<text x="498.0" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">1.5</text>
+<text x="58" y="167" font-size="14" fill="#efefef" font-weight="600" text-anchor="end" xml:space="preserve">v5e</text>
+<path d="M68 140 h351.7 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-351.7 z" fill="#338ced"/>
+<text x="431.6936923363689" y="155" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">1.24</text>
+<path d="M68 162 h369.6 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-369.6 z" fill="#e76624"/>
+<text x="449.5775500016795" y="177" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">1.30</text>
+<text x="58" y="229" font-size="14" fill="#efefef" font-weight="600" text-anchor="end" xml:space="preserve">v6e</text>
+<path d="M68 202 h152.4 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-152.4 z" fill="#338ced"/>
+<text x="232.4097766647592" y="217" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">0.55</text>
+<path d="M68 224 h190.7 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-190.7 z" fill="#e76624"/>
+<text x="270.70686666621384" y="239" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">0.68</text>
+<text x="584" y="98" font-size="15" fill="#efefef" font-weight="600" text-anchor="start" xml:space="preserve">INT8 matrix product</text>
+<text x="584" y="117" font-size="13" fill="#a3a9b1" font-weight="400" text-anchor="start" xml:space="preserve">4096 x 12288 to 3072, against the same math in XLA</text>
+<line x1="628.0" x2="628.0" y1="132" y2="262" stroke="#363c45"/>
+<text x="628.0" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">0</text>
+<line x1="735.5" x2="735.5" y1="132" y2="262" stroke="#272d36"/>
+<text x="735.5" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">1</text>
+<line x1="843.0" x2="843.0" y1="132" y2="262" stroke="#272d36"/>
+<text x="843.0" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">2</text>
+<line x1="950.5" x2="950.5" y1="132" y2="262" stroke="#272d36"/>
+<text x="950.5" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">3</text>
+<line x1="1058.0" x2="1058.0" y1="132" y2="262" stroke="#272d36"/>
+<text x="1058.0" y="282" font-size="12" fill="#a3a9b1" font-weight="400" text-anchor="middle" xml:space="preserve">4</text>
+<text x="618" y="167" font-size="14" fill="#efefef" font-weight="600" text-anchor="end" xml:space="preserve">v5e</text>
+<path d="M628 140 h148.3 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-148.3 z" fill="#338ced"/>
+<text x="788.2973999948363" y="155" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">1.42</text>
+<path d="M628 162 h376.4 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-376.4 z" fill="#e76624"/>
+<text x="1016.4274499930216" y="177" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">3.54</text>
+<text x="618" y="229" font-size="14" fill="#efefef" font-weight="600" text-anchor="end" xml:space="preserve">v6e</text>
+<path d="M628 202 h66.1 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-66.1 z" fill="#338ced"/>
+<text x="706.0717249918625" y="217" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">0.65</text>
+<path d="M628 224 h165.4 a4 4 0 0 1 4 4 v12 a4 4 0 0 1 -4 4 h-165.4 z" fill="#e76624"/>
+<text x="805.3984999951681" y="239" font-size="13" fill="#efefef" font-weight="400" text-anchor="start" xml:space="preserve">1.58</text>
+</svg>

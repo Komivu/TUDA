@@ -86,6 +86,29 @@ dtype and bytes, including zero signs and NaN payloads). A missing output or
 changed tree is an error. `summarize.py` treats unversioned equality reports
 as numerical only. Speed ratios use numerically matching results.
 
+## TPU v6e (2026-12-31 UTC)
+
+[Measurements and exclusions](results_v6e_20261231.json) on a single Colab v6e-1 with
+libtpu 0.0.55, at commit `e0e27d9`. Same suites, seeds and versions as the v5e run below.
+
+| Suite | Result |
+| --- | --- |
+| Pallas comparison, level 2, 182 cases | **173 byte-identical**, 2 different, 7 without a Pallas baseline |
+| Optimizer regressions, level 0 against 2 | 11 of 11 equal on the TPU and in the simulator |
+| Random kernels, level 0 against 2 | **520 of 520** pairs byte-identical (160 mixed, 100 grid, 80 DMA, 180 window) |
+| [C++ subset](../frontend/cxx) against the host compiler | at each of levels 0 and 2: 216 kernels ran and matched, 25 were rejected as expected, 60 random ones matched |
+| [Plain kernels](plain/README.md) and [engine kernels](optimizer/engine_kernels.sh) | 14 of 14 within tolerance, 13 of 13 pairs byte-identical between levels |
+
+* The two that differ are `log2` (2.4e-7) and `logistic` (6.0e-8). With the formula
+  that TUDA uses written out in Pallas, both are byte-identical.
+* No Pallas baseline: `conv` and `conv1d`, which need a newer libtpu in this JAX and
+  match XLA on the device byte for byte; two FP4 conversions and `vmem_shared`, which
+  the v6e rejects from TUDA as well; `mxu_fifo` and `mxu_fifo_reuse`.
+* The two FIFO kernels push 128 × 128 matrices, and the v6e accepts only 256 × 256.
+  Versions of that size match Pallas. They do not count towards the 173.
+* The engine kernels ran 0.98 to 1.10 times as fast at level 2 as at level 0. The exceptions
+  were two `rmsnorm_rope` block sizes, at 1.17 and 1.71 times.
+
 ## Compiler and TorchTPU review (2026-12-30 UTC)
 
 [Measurements and exclusions](results_v5e_20261230.json) on a single Colab

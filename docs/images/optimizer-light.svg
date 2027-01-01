@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 400" width="1120" height="400" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<title id="t">What the optimizer does to a kernel</title>
+<desc id="d">As written, every block is copied in, computed and copied out before the next one starts. With --kernel-opt 2 the copies of neighbouring blocks overlap the computation.</desc>
+<defs><marker id="dim" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#5c6166"/></marker><marker id="blue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 z" fill="#257de0"/></marker></defs>
+<rect width="1120" height="400" fill="#ffffff"/>
+<text x="24" y="40" font-size="16" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">As written</text>
+<text x="114" y="40" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">each block waits for its own copies</text>
+<text x="116" y="76" font-size="13" fill="#5c6166" font-weight="400" text-anchor="end" xml:space="preserve">copy in</text>
+<line x1="130" x2="1090" y1="87" y2="87" stroke="#e6e8eb"/>
+<rect x="131" y="60" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="156.0" y="76" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="287" y="60" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="312.0" y="76" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="443" y="60" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="468.0" y="76" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="599" y="60" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="624.0" y="76" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="755" y="60" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="780.0" y="76" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="911" y="60" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="936.0" y="76" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">6</text>
+<text x="116" y="108" font-size="13" fill="#5c6166" font-weight="400" text-anchor="end" xml:space="preserve">compute</text>
+<line x1="130" x2="1090" y1="119" y2="119" stroke="#e6e8eb"/>
+<rect x="183" y="92" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="208.0" y="108" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="339" y="92" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="364.0" y="108" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="495" y="92" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="520.0" y="108" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="651" y="92" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="676.0" y="108" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="807" y="92" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="832.0" y="108" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="963" y="92" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="988.0" y="108" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">6</text>
+<text x="116" y="140" font-size="13" fill="#5c6166" font-weight="400" text-anchor="end" xml:space="preserve">copy out</text>
+<line x1="130" x2="1090" y1="151" y2="151" stroke="#e6e8eb"/>
+<rect x="235" y="124" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="260.0" y="140" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="391" y="124" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="416.0" y="140" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="547" y="124" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="572.0" y="140" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="703" y="124" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="728.0" y="140" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="859" y="124" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="884.0" y="140" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="1015" y="124" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="1040.0" y="140" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">6</text>
+<text x="24" y="212" font-size="16" fill="#191919" font-weight="600" text-anchor="start" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"  xml:space="preserve">--kernel-opt 2</text>
+<text x="170" y="212" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">the next block is copied in, and the last one out, while this one is computed</text>
+<text x="116" y="248" font-size="13" fill="#5c6166" font-weight="400" text-anchor="end" xml:space="preserve">copy in</text>
+<line x1="130" x2="1090" y1="259" y2="259" stroke="#e6e8eb"/>
+<rect x="131" y="232" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="156.0" y="248" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="183" y="232" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="208.0" y="248" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="235" y="232" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="260.0" y="248" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="287" y="232" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="312.0" y="248" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="339" y="232" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="364.0" y="248" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="391" y="232" width="50" height="22" rx="4" fill="#257de0"/>
+<text x="416.0" y="248" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">6</text>
+<text x="116" y="280" font-size="13" fill="#5c6166" font-weight="400" text-anchor="end" xml:space="preserve">compute</text>
+<line x1="130" x2="1090" y1="291" y2="291" stroke="#e6e8eb"/>
+<rect x="183" y="264" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="208.0" y="280" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="235" y="264" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="260.0" y="280" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="287" y="264" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="312.0" y="280" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="339" y="264" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="364.0" y="280" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="391" y="264" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="416.0" y="280" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="443" y="264" width="50" height="22" rx="4" fill="#f47230"/>
+<text x="468.0" y="280" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">6</text>
+<text x="116" y="312" font-size="13" fill="#5c6166" font-weight="400" text-anchor="end" xml:space="preserve">copy out</text>
+<line x1="130" x2="1090" y1="323" y2="323" stroke="#e6e8eb"/>
+<rect x="235" y="296" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="260.0" y="312" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">1</text>
+<rect x="287" y="296" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="312.0" y="312" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">2</text>
+<rect x="339" y="296" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="364.0" y="312" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">3</text>
+<rect x="391" y="296" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="416.0" y="312" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">4</text>
+<rect x="443" y="296" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="468.0" y="312" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">5</text>
+<rect x="495" y="296" width="50" height="22" rx="4" fill="#00b894"/>
+<text x="520.0" y="312" font-size="13" fill="#ffffff" font-weight="600" text-anchor="middle" xml:space="preserve">6</text>
+<line x1="546" x2="546" y1="224" y2="330" stroke="#5c6166" stroke-width="1.5" stroke-dasharray="6 4"/>
+<text x="558" y="248" font-size="14" fill="#191919" font-weight="600" text-anchor="start" xml:space="preserve">same output, bit for bit</text>
+<text x="24" y="372" font-size="13" fill="#5c6166" font-weight="400" text-anchor="start" xml:space="preserve">Numbers are blocks of the array, time runs to the right. A schematic: real copies and computations differ in length.</text>
+</svg>

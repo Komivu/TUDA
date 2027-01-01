@@ -12,10 +12,10 @@ written in Python.
 
 ## First operator
 
-From the repository root, on the [build host](../../README.md#part-2--full-compiler-linux-x86-64):
+With `tuda-cc` from the [SDK](../../README.md#install), in the repository root:
 
 ```sh
-build/compiler/tuda-cc/tuda-cc examples/vector_add/vector_add_kernel.cpp \
+tuda-cc examples/vector_add/vector_add_kernel.cpp \
   --operand 'f32[32,128]' --operand 'f32[32,128]' --result 'f32[32,128]' \
   --kernel-opt 2 -o add.mlir
 ```
@@ -34,23 +34,27 @@ python -m pip install 'jax==0.12.2' 'jaxlib==0.12.2'
 ```python
 import torch, torch_tpu, tuda_torch
 
-kernel = tuda_torch.load("add.mlir")
-name = kernel.versioned_name(backend="stablehlo")
-add = tuda_torch.torch_op(kernel, name, backend="stablehlo")
+add = tuda_torch.torch_op("add.mlir", backend="stablehlo")
 x = torch.ones((32, 128), dtype=torch.float32, device="tpu")
 y = add(x, x)
 torch.testing.assert_close(y.cpu(), torch.full((32, 128), 2.0))
 ```
 
-Register **before** tracing. Give every specialization its own name, e.g.
-`torch_op(path, "tuda::gemm_up")`. Registering another implementation under
-the same name can change the meaning of an already traced graph; TUDA rejects it.
-This also matters **across processes**: a shared PyTorch graph cache can
-return an old compiled operator even though the current eager registration
-and its registry key are correct. Use `kernel.versioned_name(...)` as above
-for replaceable artifacts. Re-register the same module, adapter and operator
-name in a new process before loading an exported graph. If names must stay
-fixed, isolate `TORCHINDUCTOR_CACHE_DIR` by build before importing PyTorch.
+Register **before** tracing. `torch_op` names the operator after the kernel, the
+adapter and a hash of the module, e.g. `tuda::vector_add__stablehlo_3c7b…`. To load
+an exported graph in a new process, register the same module with the same adapter first.
+
+### Names of your own
+
+If you pass a name, it must change whenever the kernel does, **also between processes**:
+`torch.compile` keeps an on-disk graph cache that goes by the operator name. We registered
+an addition under a fixed name, then a subtraction under the same name in the next
+process. Eager mode subtracted, but the compiled function still added, without an
+error, on all 4096 elements and with both adapters
+([log](results/graph-cache-v6e-20261231.jsonl)). Use
+`kernel.versioned_name("ops::gemm_up", backend=...)`, or give every build its own
+`TORCHINDUCTOR_CACHE_DIR`, set before PyTorch is imported. The hash does not cover
+Python code around the operator, such as a backward function.
 
 ## Contract
 
@@ -87,6 +91,56 @@ three hand-written gradients against CPU float64 autograd. The benchmark reports
 first-call wall time separately from interleaved, synchronized chains. Its p95
 is across chain averages, **not** single-request p95 or pure device time.
 See [integration notes](../../docs/torchtpu.md) for the upstream boundary.
+
+To compare tiles, build a second set from a tuning database and time both in one process:
+
+```sh
+python interop/torchtpu/validate.py build /tmp/tuned --bench --tune-db v6e
+python interop/torchtpu/compare.py /tmp/kernels /tmp/tuned --backend jax
+```
+
+## Results
+
+Milliseconds per call, one chip, `torch.compile`, public adapter. The tiles are those of
+each chip. Medians include dispatch. An attention sample is 20 dependent calls, an FF2
+sample one synchronized call.
+
+| | v5e, TUDA | v5e, baseline | v6e, TUDA | v6e, baseline |
+| --- | ---: | ---: | ---: | ---: |
+| Attention, bf16, 24 heads, 4096 tokens; baseline SDPA | 1.241 | 1.303 | 0.546 | 0.679 |
+| FF2, W8A8 ConvRot, 4096 × 12288 → 3072; baseline the same math in XLA | 1.417 | 3.539 | 0.652 | 1.576 |
+
+The v6e numbers come from a paired run with rotating order, the v5e numbers from two
+separate scripts. Details follow for each chip.
+
+## Colab v6e-1 validation, 2026-12-31 UTC
+
+Commit `e0e27d9`, Python 3.13, torch 2.15.0+cpu, torch_tpu 0.3.0, libtpu 0.0.55, JAX
+0.12.2 only for the JAX process. Both sets of modules were compiled with `tuda-cc` on
+the same machine: one with the tiles of the v5e, one with those in `tune/tpu_v6e.json`.
+That file was not searched again.
+[Modules](results/build-v6e-20261231.jsonl) · [Samples](results/paired-v6e-20261231.jsonl).
+
+| Process / operator | v5e tiles p50 | v6e tiles p50 / p95 | Baseline p50 | Against baseline |
+| --- | ---: | ---: | ---: | ---: |
+| Direct / attention | 0.709 | 0.544 / 0.545 | SDPA 0.677 | 1.25× |
+| Public / attention | 0.711 | 0.546 / 0.548 | SDPA 0.679 | 1.24× |
+| Direct / FF2 | 0.608 | 0.590 / 0.609 | – | – |
+| Public / FF2 | 0.678 | 0.652 / 0.678 | XLA 1.576 | 2.42× |
+
+* With the v5e's tiles, attention is **slower** than SDPA on a v6e. Choose tiles per chip.
+* Attention uses 2048 × 2048 tiles with `FA_ONES=1` on the v6e. Relative L2 against float64
+  on 32 query rows per head: 0.00281 (v6e tiles), 0.00285 (v5e tiles), 0.00228 (SDPA). The two
+  TUDA builds differ from each other by 0.0039, so changing tiles changes the rounding.
+* FF2 uses `GM_NBUF=4` instead of 2. Both builds and XLA gave the same bytes, and the
+  first 32 rows equal the CPU reference.
+* Each operator gave the same bytes in eager mode and under `torch.compile`. Causal
+  attention with its handwritten gradients passed: the largest relative L2 error was 0.381%.
+* These runs showed the reused graph described under [names](#names-of-your-own). The
+  numbers above were measured with names that contain the hash.
+
+`compare.py` is a tidied version of the script that made these samples. In the
+log, `baseline` means the v5e tiles and `tuned` the v6e tiles.
 
 ## Colab v5e-1 validation, 2026-12-30 UTC
 
@@ -216,7 +270,7 @@ Backward pass of causal attention (f32, 2 x 2 x 256 queries, 512 keys): the
 output and the gradients of q, k and v are bit-identical to `jax.vjp` of the
 Pallas operator, and within 0.5% of float64 autograd on the CPU.
 
-Not tested: v6e, several chips, aliasing kernels (rejected by `load`) and a
+Not tested in this run: v6e, several chips, aliasing kernels (rejected by `load`) and a
 whole model.
 
 `test_tuda_torch.py PATH/TO/tuda-pack` checks the exported module without a TPU.

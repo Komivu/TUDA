@@ -1,3 +1,23 @@
+# Example engines: DiT kernels and models
+
+Whole models built from TUDA kernels, to show how and to test the compiler on real
+work. They are examples and not part of the [SDK](../README.md#what-is-in-this-repository).
+Build `tuda-engine` with the [host build](../docs/building.md#host-build-runtime-packer-engines).
+Model weights are not included and have their own licenses.
+
+| Model | Workload, one chip | TPU v5e | TPU v6e | Baseline |
+| --- | --- | ---: | ---: | --- |
+| [Wan DiT block](block/README.md), W8A8 | 4096 tokens | 5.09 ms (fused), 5.14 ms | 2.16 ms | maxdiffusion, v5e: 8.76 ms bf16, 6.20 ms int8; v6e: 3.51 ms, 2.78 ms |
+| [Wan2.2 TI2V-5B](model/README.md), W8A8 | one denoising step | 167.6 ms | – | maxdiffusion: 265.5 ms bf16, 207.7 ms int8 |
+| [Z-Image-Turbo](zimage/README.md), W8A8 | one step at 1024² / 512² | 241.7 / 59.4 ms | – | bf16: maxdiffusion 445 / 103 ms, XLA 855 / 93 ms |
+| [MiniMax H3](h3/README.md), INT8 | one step, 1,085 tokens, all layers streamed | 2.17 s | – | none; 3.26 s when loading one layer at a time |
+
+**These are older measurements**, not of the current revision, and the baselines use
+other precisions. Wan ran with random weights and without text encoder, sampler and VAE.
+The W8A8 images of Z-Image reach 28.7 dB PSNR against bf16 at 1024², but only 16.4 dB at
+512², where the composition changes. There are no raw logs for the Wan block at 5.09 and
+5.14 ms, the Z-Image steps and H3.
+
 # DiT kernels on a TPU v5e and a v6e
 
 Three kernels that a diffusion transformer block (MOSS-Image and other DiTs

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Print the CHANGELOG.md section of a release tag. Fails unless the tag is
+# Print the CHANGELOG.md section of a release tag, with links that work outside the
+# repository. Fails unless the tag is
 # v${TUDA_VERSION_STRING} and the section exists.
 #   scripts/release_notes.sh v0.2.0-alpha.1
 set -euo pipefail
@@ -16,4 +17,4 @@ NOTES=$(awk -v h="## $BASE$SUFFIX" '
   /^## / { on = ($0 == h || index($0, h " ") == 1); next }
   on' CHANGELOG.md)
 [ -n "${NOTES//[[:space:]]/}" ] || { echo "CHANGELOG.md has no section \"## $BASE$SUFFIX\"" >&2; exit 1; }
-printf '%s\n' "$NOTES"
+printf '%s\n' "$NOTES" | sed -E "s#\]\(([^):]+)\)#](https://github.com/Komivu/TUDA/blob/$TAG/\1)#g"

@@ -1,5 +1,8 @@
 # MiniMax H3 Inference Engine on TUDA
 
+An example application. It is not part of the compiler or the SDK, and nothing in them
+depends on it.
+
 Standalone inference for the MiniMax H3 diffusion transformer on one TPU, for
 ComfyUI's pruned INT8 ConvRot checkpoints. "Swap" in class names, function
 names and help texts is this project's name for the reference-to-video task (Ref2VA).
@@ -159,6 +162,9 @@ upstream project has no H3 model, so you cannot reproduce them from public code.
 Measured on a single **TPU v5e-1** (`libtpu 0.0.55`, `tune/tpu_v5e.json`, `ff13_block=256`).
 
 ### Tuned Kernel Highlights (`tune/tpu_v5e.json`)
+
+Search again with `python3 compiler/tuda-tune/auto_tune.py build engine/h3/tune.json -o DIR`, then
+`auto_tune.py run DIR --db DB` on the TPU.
 
 | Kernel | Shape / Mode | Tuned Config | Latency | Throughput |
 |---|---|---|---:|---:|
