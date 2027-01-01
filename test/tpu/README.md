@@ -265,6 +265,6 @@ With the jax that Colab ships (0.11.2, libtpu 0.0.50) 162 kernels are numericall
 equal; splash attention fails there because that jax's splash wrapper passes a
 different operand list than the pinned jax TUDA was diffed against.
 
-Not run: `all_gather` (needs 4 chips) and any TPU generation other than v5e.
+Not run: `all_gather` (needs 4 chips, see [parallel strategies](../../examples/parallel/README.md)) and any TPU generation other than v5e.
 `core_map` lowered for two TensorCores runs and matches Pallas, but v5e has one
 TensorCore, so the split across two cores isn't exercised.

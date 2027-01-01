@@ -96,6 +96,7 @@ jobs:
           ctest --test-dir build --output-on-failure --no-tests=error -j 4
       - name: Check compiled operators with the TorchTPU wheel (no TPU)
         run: |
+          python examples/parallel/strategies.py build build/parallel --cc build/compiler/tuda-cc/tuda-cc
           python interop/torchtpu/validate.py build build/torch-kernels --bench
           python interop/torchtpu/validate.py build build/torch-kernels-v6e --bench --tune-db v6e
           # Keep libtpu out of the Pallas reference environment. Test direct

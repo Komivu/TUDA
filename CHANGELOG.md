@@ -13,6 +13,9 @@ for versions and limits.
 - The example model engines are not in the SDK. `-DTUDA_INSTALL_ENGINE=OFF` leaves
   `tuda-engine` out of your own installation; the default still installs it.
 - `tuda-cc --version`. Without a ClangIR compiler, `tuda-cc` now says so and what to do.
+- [Parallel strategies](examples/parallel/README.md): data, tensor, pipeline, expert and sequence
+  parallel programs with TUDA kernels in JAX and PyTorch, with a mode that runs all chips'
+  work on one. Checked that way on a v5e; a run on eight chips is still to come.
 - Validated on a [TPU v6e](test/tpu/README.md#tpu-v6e-2026-12-31-utc):
   173 of 182 kernels byte-identical to Pallas, 520 of 520 random kernels equal at levels 0 and 2.
 

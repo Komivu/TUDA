@@ -148,7 +148,7 @@ def layers(c):
   s.rect(20, 20, 1080, 150, "none", c["line"], r=12, dash=True)
   s.text(40, 50, "Examples", 18, weight=600)
   s.text(130, 50, "in the repository, not in the SDK", 15, "dim")
-  for x, w, head, sub in [(40, 300, "examples/", "small kernels, one feature each"),
+  for x, w, head, sub in [(40, 300, "examples/", "small kernels, parallel strategies"),
                           (360, 226, "engine/zimage", "Z-Image-Turbo"),
                           (606, 226, "engine/model", "Wan2.2 TI2V-5B"),
                           (852, 228, "engine/h3", "MiniMax H3")]:

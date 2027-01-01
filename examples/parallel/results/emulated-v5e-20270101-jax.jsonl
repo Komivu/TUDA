@@ -1,0 +1,82 @@
+{"device": "TPU v5 lite", "count": 1, "jax": "0.12.1", "coords": [[0, 0, 0]]}
+{"strategy": "data_parallel", "ops": "tuda", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.733}
+{"strategy": "data_parallel", "ops": "pallas", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.747}
+{"strategy": "data_parallel", "ops": "xla", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.824}
+{"strategy": "data_parallel", "ops": "tuda_level0", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.467}
+{"strategy": "data_parallel", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0, 0]}
+{"strategy": "data_parallel", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0, 0]}
+{"strategy": "data_parallel", "ops": "tuda", "median_ms": 3.1951, "p95_ms": 3.2735, "rounds": 50}
+{"strategy": "data_parallel", "ops": "pallas", "median_ms": 3.1836, "p95_ms": 3.2787, "rounds": 50}
+{"strategy": "data_parallel", "ops": "xla", "median_ms": 3.149, "p95_ms": 3.2437, "rounds": 50}
+{"strategy": "data_parallel", "ops": "tuda_level0", "median_ms": 3.1866, "p95_ms": 3.2471, "rounds": 50}
+{"strategy": "fsdp", "ops": "tuda", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.5}
+{"strategy": "fsdp", "ops": "pallas", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.551}
+{"strategy": "fsdp", "ops": "xla", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.832}
+{"strategy": "fsdp", "ops": "tuda_level0", "mesh": {"d": 8}, "relative_l2": [2.1077572830126078e-08, 8.697976477862644e-06], "tolerance": 0.002, "ok": true, "first_call_s": 0.526}
+{"strategy": "fsdp", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0, 0]}
+{"strategy": "fsdp", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0, 0]}
+{"strategy": "fsdp", "ops": "tuda", "median_ms": 3.1111, "p95_ms": 3.1897, "rounds": 50}
+{"strategy": "fsdp", "ops": "pallas", "median_ms": 3.1169, "p95_ms": 3.1832, "rounds": 50}
+{"strategy": "fsdp", "ops": "xla", "median_ms": 3.077, "p95_ms": 3.1459, "rounds": 50}
+{"strategy": "fsdp", "ops": "tuda_level0", "median_ms": 3.1167, "p95_ms": 3.1799, "rounds": 50}
+{"strategy": "tensor_parallel", "ops": "tuda", "mesh": {"m": 8}, "relative_l2": [2.1868668146034865e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.464}
+{"strategy": "tensor_parallel", "ops": "pallas", "mesh": {"m": 8}, "relative_l2": [2.1868668146034865e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.387}
+{"strategy": "tensor_parallel", "ops": "xla", "mesh": {"m": 8}, "relative_l2": [2.1868668146034865e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.388}
+{"strategy": "tensor_parallel", "ops": "tuda_level0", "mesh": {"m": 8}, "relative_l2": [2.1868668146034865e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.389}
+{"strategy": "tensor_parallel", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "tensor_parallel", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "tensor_parallel", "ops": "tuda", "median_ms": 0.4137, "p95_ms": 0.4657, "rounds": 50}
+{"strategy": "tensor_parallel", "ops": "pallas", "median_ms": 0.4072, "p95_ms": 0.4644, "rounds": 50}
+{"strategy": "tensor_parallel", "ops": "xla", "median_ms": 0.3892, "p95_ms": 0.4481, "rounds": 50}
+{"strategy": "tensor_parallel", "ops": "tuda_level0", "median_ms": 0.4078, "p95_ms": 0.4737, "rounds": 50}
+{"strategy": "data_and_tensor_parallel", "ops": "tuda", "mesh": {"d": 2, "m": 4}, "relative_l2": [2.3770405120991195e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.453}
+{"strategy": "data_and_tensor_parallel", "ops": "pallas", "mesh": {"d": 2, "m": 4}, "relative_l2": [2.3770405120991195e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.417}
+{"strategy": "data_and_tensor_parallel", "ops": "xla", "mesh": {"d": 2, "m": 4}, "relative_l2": [2.3770405120991195e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.398}
+{"strategy": "data_and_tensor_parallel", "ops": "tuda_level0", "mesh": {"d": 2, "m": 4}, "relative_l2": [2.3770405120991195e-05], "tolerance": 0.002, "ok": true, "first_call_s": 0.417}
+{"strategy": "data_and_tensor_parallel", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "data_and_tensor_parallel", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "data_and_tensor_parallel", "ops": "tuda", "median_ms": 0.6281, "p95_ms": 0.6489, "rounds": 50}
+{"strategy": "data_and_tensor_parallel", "ops": "pallas", "median_ms": 0.6271, "p95_ms": 0.6438, "rounds": 50}
+{"strategy": "data_and_tensor_parallel", "ops": "xla", "median_ms": 0.5711, "p95_ms": 0.5869, "rounds": 50}
+{"strategy": "data_and_tensor_parallel", "ops": "tuda_level0", "median_ms": 0.629, "p95_ms": 0.643, "rounds": 50}
+{"strategy": "pipeline_parallel", "ops": "tuda", "mesh": {"s": 8}, "relative_l2": [0.001515767272187076], "tolerance": 0.005, "ok": true, "first_call_s": 0.868}
+{"strategy": "pipeline_parallel", "ops": "pallas", "mesh": {"s": 8}, "relative_l2": [0.001515767272187076], "tolerance": 0.005, "ok": true, "first_call_s": 0.876}
+{"strategy": "pipeline_parallel", "ops": "xla", "mesh": {"s": 8}, "relative_l2": [0.001515767272187076], "tolerance": 0.005, "ok": true, "first_call_s": 0.895}
+{"strategy": "pipeline_parallel", "ops": "tuda_level0", "mesh": {"s": 8}, "relative_l2": [0.001515767272187076], "tolerance": 0.005, "ok": true, "first_call_s": 0.831}
+{"strategy": "pipeline_parallel", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "pipeline_parallel", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "pipeline_parallel", "ops": "tuda", "median_ms": 3.5689, "p95_ms": 3.604, "rounds": 50}
+{"strategy": "pipeline_parallel", "ops": "pallas", "median_ms": 3.5692, "p95_ms": 3.6372, "rounds": 50}
+{"strategy": "pipeline_parallel", "ops": "xla", "median_ms": 3.1164, "p95_ms": 3.1885, "rounds": 50}
+{"strategy": "pipeline_parallel", "ops": "tuda_level0", "median_ms": 3.5776, "p95_ms": 3.6361, "rounds": 50}
+{"strategy": "expert_parallel", "ops": "tuda", "mesh": {"e": 8}, "relative_l2": [1.3848792349423835e-07], "tolerance": 0.002, "ok": true, "first_call_s": 1.904}
+{"strategy": "expert_parallel", "ops": "pallas", "mesh": {"e": 8}, "relative_l2": [1.3848792349423835e-07], "tolerance": 0.002, "ok": true, "first_call_s": 2.063}
+{"strategy": "expert_parallel", "ops": "xla", "mesh": {"e": 8}, "relative_l2": [1.3848792349423835e-07], "tolerance": 0.002, "ok": true, "first_call_s": 2.019}
+{"strategy": "expert_parallel", "ops": "tuda_level0", "mesh": {"e": 8}, "relative_l2": [1.3848792349423835e-07], "tolerance": 0.002, "ok": true, "first_call_s": 1.965}
+{"strategy": "expert_parallel", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "expert_parallel", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "expert_parallel", "ops": "tuda", "median_ms": 1.4799, "p95_ms": 1.501, "rounds": 50}
+{"strategy": "expert_parallel", "ops": "pallas", "median_ms": 1.478, "p95_ms": 1.5081, "rounds": 50}
+{"strategy": "expert_parallel", "ops": "xla", "median_ms": 1.3613, "p95_ms": 1.3806, "rounds": 50}
+{"strategy": "expert_parallel", "ops": "tuda_level0", "median_ms": 1.4855, "p95_ms": 1.5057, "rounds": 50}
+{"strategy": "ring_attention", "ops": "tuda", "mesh": {"q": 8}, "relative_l2": [0.001503134820276681], "tolerance": 0.02, "ok": true, "first_call_s": 0.747}
+{"strategy": "ring_attention", "ops": "pallas", "mesh": {"q": 8}, "relative_l2": [0.001503134820276681], "tolerance": 0.02, "ok": true, "first_call_s": 0.752}
+{"strategy": "ring_attention", "ops": "xla", "mesh": {"q": 8}, "relative_l2": [0.0015031347726196952], "tolerance": 0.02, "ok": true, "first_call_s": 1.311}
+{"strategy": "ring_attention", "ops": "tuda_level0", "mesh": {"q": 8}, "relative_l2": [0.001503134820276681], "tolerance": 0.02, "ok": true, "first_call_s": 0.672}
+{"strategy": "ring_attention", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "ring_attention", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "ring_attention", "ops": "tuda", "median_ms": 2.6366, "p95_ms": 2.6811, "rounds": 50}
+{"strategy": "ring_attention", "ops": "pallas", "median_ms": 2.641, "p95_ms": 2.6963, "rounds": 50}
+{"strategy": "ring_attention", "ops": "xla", "median_ms": 1.5195, "p95_ms": 1.565, "rounds": 50}
+{"strategy": "ring_attention", "ops": "tuda_level0", "median_ms": 2.6354, "p95_ms": 2.676, "rounds": 50}
+{"strategy": "ulysses_attention", "ops": "tuda", "mesh": {"q": 8}, "relative_l2": [0.0015829379550168928], "tolerance": 0.02, "ok": true, "first_call_s": 1.09}
+{"strategy": "ulysses_attention", "ops": "pallas", "mesh": {"q": 8}, "relative_l2": [0.0015829379550168928], "tolerance": 0.02, "ok": true, "first_call_s": 1.13}
+{"strategy": "ulysses_attention", "ops": "xla", "mesh": {"q": 8}, "relative_l2": [0.0016066159790185826], "tolerance": 0.02, "ok": true, "first_call_s": 0.701}
+{"strategy": "ulysses_attention", "ops": "tuda_level0", "mesh": {"q": 8}, "relative_l2": [0.0015829379550168928], "tolerance": 0.02, "ok": true, "first_call_s": 1.068}
+{"strategy": "ulysses_attention", "compared_with": "pallas", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "ulysses_attention", "compared_with": "tuda_level0", "bytes_equal": true, "different_elements": [0]}
+{"strategy": "ulysses_attention", "ops": "tuda", "median_ms": 0.7982, "p95_ms": 0.8208, "rounds": 50}
+{"strategy": "ulysses_attention", "ops": "pallas", "median_ms": 0.7954, "p95_ms": 0.8261, "rounds": 50}
+{"strategy": "ulysses_attention", "ops": "xla", "median_ms": 0.852, "p95_ms": 0.8721, "rounds": 50}
+{"strategy": "ulysses_attention", "ops": "tuda_level0", "median_ms": 0.8005, "p95_ms": 0.8236, "rounds": 50}
+{"passed": true, "failed": []}

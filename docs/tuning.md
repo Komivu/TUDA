@@ -24,6 +24,10 @@ The entry must match the kernel, its tensor types and its problem defines exactl
 Use `--tune-kernel NAME` when a graph renames the kernel. Tiles of a v5e run up to 14%
 slower on a v6e than the v6e's own ([measurements](../engine/README.md#tuning-tunetpu_v6ejson-and-the-v5e-choices-on-the-v6e)).
 
+Do not raise `--vmem-limit-bytes` further than a kernel needs. XLA uses the rest of VMEM to
+keep arrays between kernels, and a [pipeline of small kernels](../examples/parallel/README.md#what-we-learned)
+ran 1.7 times slower when every kernel reserved 64 MiB instead of 16.
+
 ## Measuring
 
 `tuda_tune.py`, installed as `tuda-tune`, works in three steps. Only `run` needs a TPU.

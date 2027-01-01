@@ -143,6 +143,7 @@ examples, not part of the SDK, and model weights have licenses of their own:
 | see what C++ a kernel can use | [C++ in kernels](docs/cpp-subset.md) |
 | learn the kernel API in depth | [Conventions](docs/conventions.md), [examples](examples) |
 | call kernels from PyTorch | [PyTorch on TPU](interop/torchtpu/README.md) |
+| split work over several chips | [Parallel strategies](examples/parallel/README.md) |
 | call kernels from C++ | [Runtime](docs/runtime.md), [dynamic shapes](docs/dynamic_shapes.md), [execution plans](docs/tuda-plan.md) |
 | make a kernel faster | [Optimizer](docs/optimizer.md), [tuning](docs/tuning.md), [automatic search](compiler/tuda-evolve/README.md) |
 | check versions and limits | [Compatibility](docs/compatibility.md), [changes](CHANGELOG.md) |

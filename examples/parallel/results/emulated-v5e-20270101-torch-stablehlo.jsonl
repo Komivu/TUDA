@@ -1,0 +1,18 @@
+{"device": "TPU v5e", "emulated_ranks": 8, "torch": "2.15.0+cpu", "backend": "stablehlo"}
+{"strategy": "data_parallel", "ops": "tuda", "relative_l2": [2.1077572830126078e-08, 8.697976477862698e-06], "tolerance": 0.002, "ok": true, "all_ranks_ms": [313.34, 17.37, 16.17]}
+{"strategy": "data_parallel", "ops": "torch_tpu", "relative_l2": [2.1077572830126078e-08, 8.697976477862698e-06], "tolerance": 0.002, "ok": true, "all_ranks_ms": [150.3, 20.26, 19.58]}
+{"strategy": "fsdp", "ops": "tuda", "relative_l2": [2.1077572830126078e-08, 8.697976477862698e-06], "tolerance": 0.002, "ok": true, "all_ranks_ms": [75.21, 58.61, 20.76]}
+{"strategy": "fsdp", "ops": "torch_tpu", "relative_l2": [2.1077572830126078e-08, 8.697976477862698e-06], "tolerance": 0.002, "ok": true, "all_ranks_ms": [18.96, 18.49, 18.98]}
+{"strategy": "tensor_parallel", "ops": "tuda", "relative_l2": [2.186872842326182e-05], "tolerance": 0.002, "ok": true, "all_ranks_ms": [221.94, 10.41, 8.78]}
+{"strategy": "tensor_parallel", "ops": "torch_tpu", "relative_l2": [2.186872842326182e-05], "tolerance": 0.002, "ok": true, "all_ranks_ms": [222.5, 12.39, 11.75]}
+{"strategy": "data_and_tensor_parallel", "ops": "tuda", "relative_l2": [2.3770405120991266e-05], "tolerance": 0.002, "ok": true, "all_ranks_ms": [212.82, 11.47, 10.95]}
+{"strategy": "data_and_tensor_parallel", "ops": "torch_tpu", "relative_l2": [2.3770405120991266e-05], "tolerance": 0.002, "ok": true, "all_ranks_ms": [180.48, 11.61, 10.43]}
+{"strategy": "pipeline_parallel", "ops": "tuda", "relative_l2": [0.0007861636671103754], "tolerance": 0.005, "ok": true, "all_ranks_ms": [320.32, 76.89, 90.04]}
+{"strategy": "pipeline_parallel", "ops": "torch_tpu", "relative_l2": [0.0007861636671103754], "tolerance": 0.005, "ok": true, "all_ranks_ms": [87.48, 83.01, 87.71]}
+{"strategy": "expert_parallel", "ops": "tuda", "relative_l2": [1.3848792349424034e-07], "tolerance": 0.002, "ok": true, "all_ranks_ms": [988.22, 21.59, 18.8]}
+{"strategy": "expert_parallel", "ops": "torch_tpu", "relative_l2": [1.3848792349424034e-07], "tolerance": 0.002, "ok": true, "all_ranks_ms": [227.55, 18.67, 20.77]}
+{"strategy": "ring_attention", "ops": "tuda", "relative_l2": [0.0015031348202766935], "tolerance": 0.02, "ok": true, "all_ranks_ms": [254.68, 45.86, 48.92]}
+{"strategy": "ring_attention", "ops": "torch_tpu", "relative_l2": [0.0015031347106161954], "tolerance": 0.02, "ok": true, "all_ranks_ms": [513.1, 97.98, 111.28]}
+{"strategy": "ulysses_attention", "ops": "tuda", "relative_l2": [0.0015829379550169062], "tolerance": 0.02, "ok": true, "all_ranks_ms": [1240.54, 13.81, 14.26]}
+{"strategy": "ulysses_attention", "ops": "torch_tpu", "relative_l2": [0.002290345639269936], "tolerance": 0.02, "ok": true, "all_ranks_ms": [3906.74, 15.45, 14.7]}
+{"passed": true, "failed": []}
